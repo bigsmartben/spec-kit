@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Resolve composed template content from the project template stack."""
+"""Resolve template content from the project override or core template."""
 
 from __future__ import annotations
 

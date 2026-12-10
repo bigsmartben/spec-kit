@@ -58,7 +58,7 @@ if TASKS_TEMPLATE_CONTENT=$(resolve_template_content "tasks-template" "$REPO_ROO
     TASKS_TEMPLATE_CONTENT="${TASKS_TEMPLATE_CONTENT%x}"
 else
     echo "ERROR: Could not resolve required tasks-template from the template override stack for $(to_native_path "$REPO_ROOT")" >&2
-    echo "Template 'tasks-template' was not found in any supported location (overrides, presets, extensions, or shared core). Add an override at .specify/templates/overrides/tasks-template.md, or run 'specify init' / reinstall shared infra to restore the core .specify/templates/tasks-template.md template." >&2
+    echo "Template 'tasks-template' was not found in .specify/templates/overrides/ or .specify/templates/. Add an override at .specify/templates/overrides/tasks-template.md, or run the speckit-init skill to install Spec Kit Core into this project." >&2
     exit 1
 fi
 

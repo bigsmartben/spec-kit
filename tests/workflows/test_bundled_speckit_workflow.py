@@ -52,7 +52,7 @@ def test_bundled_workflow_accepts_current_development_version() -> None:
 def test_bundled_sequence_has_only_the_spec_review_gate() -> None:
     raw = yaml.safe_load(BUNDLED.read_text(encoding="utf-8"))
 
-    assert raw["workflow"]["version"] == "1.0.3"
+    assert raw["workflow"]["version"] == "2.0.0"
     assert [step["id"] for step in raw["steps"]] == [
         "specify",
         "review-spec",

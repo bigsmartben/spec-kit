@@ -51,7 +51,7 @@ def test_install_materializes_core(tmp_path: Path) -> None:
     assert (specify / "templates" / "spec-template.md").is_file()
     assert not (specify / "templates" / "vscode-settings.json").exists()
     assert (specify / "scripts" / "bash" / "common.sh").is_file()
-    assert (specify / "scripts" / "bash" / "markdown_sections.py").is_file()
+    assert not (specify / "scripts" / "bash" / "markdown_sections.py").exists()
     assert not (specify / "scripts" / "powershell").exists()
     assert (specify / "workflows" / "speckit" / "workflow.yml").is_file()
     assert (specify / "memory" / "constitution.md").is_file()

@@ -20,11 +20,9 @@ from tests.parity_helpers import (
     WINDOWS_POWERSHELL,
     _bash_posix_path,
     bash_cmd,
-    break_wrap_layer,
     clean_env,
     collation_range_locale,
     fold_persistence_hints,
-    install_composition_stack,
     install_scripts,
     json_stdout,
     make_python3_path_shim,
@@ -817,17 +815,17 @@ def test_python_full_run_matches_bash(
 
 
 @requires_bash
-def test_all_variants_materialize_composed_spec_template(tmp_path: Path) -> None:
+def test_all_variants_materialize_overridden_spec_template(tmp_path: Path) -> None:
     repos = [
         _setup_repo(tmp_path, "bash"),
         _setup_repo(tmp_path, "powershell"),
         _setup_repo(tmp_path, "python"),
     ]
-    expected = ""
+    expected = "# Override\n\nFeature contract\n"
     for current in repos:
-        expected = install_composition_stack(
-            current, "spec-template", TEMPLATE_BODY
-        )
+        overrides = current / ".specify" / "templates" / "overrides"
+        overrides.mkdir()
+        (overrides / "spec-template.md").write_bytes(expected.encode("utf-8"))
 
     bash = run(
         bash_cmd(
@@ -837,7 +835,7 @@ def test_all_variants_materialize_composed_spec_template(tmp_path: Path) -> None
             "--number",
             "1",
             "--short-name",
-            "composed",
+            "override",
             "x",
         ),
         repos[0],
@@ -850,7 +848,7 @@ def test_all_variants_materialize_composed_spec_template(tmp_path: Path) -> None
             "--number",
             "1",
             "--short-name",
-            "composed",
+            "override",
             "x",
         ),
         repos[2],
@@ -868,7 +866,7 @@ def test_all_variants_materialize_composed_spec_template(tmp_path: Path) -> None
                     "-Number",
                     "1",
                     "-ShortName",
-                    "composed",
+                    "override",
                     "x",
                 ),
                 repos[1],
@@ -879,37 +877,8 @@ def test_all_variants_materialize_composed_spec_template(tmp_path: Path) -> None
     assert all(result.returncode == 0 for result in results)
     for current in checked_repos:
         assert (
-            current / "specs" / "001-composed" / "spec.md"
+            current / "specs" / "001-override" / "spec.md"
         ).read_text(encoding="utf-8") == expected
-
-
-@requires_bash
-def test_all_variants_fail_for_broken_spec_composition(tmp_path: Path) -> None:
-    repos = [
-        _setup_repo(tmp_path, "bash"),
-        _setup_repo(tmp_path, "powershell"),
-        _setup_repo(tmp_path, "python"),
-    ]
-    for current in repos:
-        install_composition_stack(current, "spec-template", TEMPLATE_BODY)
-        break_wrap_layer(current, "spec-template")
-
-    bash = run(bash_cmd(repos[0], SCRIPT, "--json", "x"), repos[0])
-    py = run(py_cmd(repos[2], SCRIPT, "--json", "x"), repos[2])
-    results = [(bash, repos[0]), (py, repos[2])]
-    if HAS_POWERSHELL:
-        results.append(
-            (
-                run(ps_cmd(repos[1], SCRIPT, "-Json", "x"), repos[1]),
-                repos[1],
-            )
-        )
-
-    assert all(result.returncode != 0 for result, _ in results)
-    assert all(
-        not (current / "specs" / "001-x").exists()
-        for _, current in results
-    )
 
 
 @requires_bash

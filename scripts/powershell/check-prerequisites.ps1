@@ -14,7 +14,7 @@
 #   -RequireTasks       Require tasks.md to exist (for implementation phase)
 #   -IncludeTasks       Include tasks.md in AVAILABLE_DOCS list
 #   -PathsOnly          Only output path variables (no validation)
-#   -Template NAME      Include composed template content in JSON output
+#   -Template NAME      Include resolved template content in JSON output
 #   -Help, -h           Show help message
 
 [CmdletBinding()]
@@ -45,7 +45,7 @@ OPTIONS:
   -RequireTasks       Require tasks.md to exist (for implementation phase)
   -IncludeTasks       Include tasks.md in AVAILABLE_DOCS list
   -PathsOnly          Only output path variables (no prerequisite validation)
-  -Template NAME      Include composed template content in JSON output
+  -Template NAME      Include resolved template content in JSON output
   -Help, -h           Show this help message
 
 EXAMPLES:

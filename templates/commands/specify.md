@@ -22,41 +22,6 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
-## Pre-Execution Checks
-
-**Check for extension hooks (before specification)**:
-- Check if `.specify/extensions.yml` exists in the project root.
-- If it exists, read it and look for entries under the `hooks.before_specify` key
-- If the YAML cannot be parsed or is invalid, do not skip silently: tell the user that `.specify/extensions.yml` could not be read (include the parser error) and that no hooks were checked, including any mandatory (`optional: false`) hooks registered there, then continue normally
-- Filter out hooks where `enabled` is explicitly `false`. Treat hooks without an `enabled` field as enabled by default.
-- For each remaining hook, do **not** attempt to interpret or evaluate hook `condition` expressions:
-    - If the hook has no `condition` field, or it is null/empty, treat the hook as executable
-    - If the hook defines a non-empty `condition`, skip the hook and leave condition evaluation to the HookExecutor implementation
-- For each executable hook, output the following based on its `optional` flag:
-    - **Optional hook** (`optional: true`):
-    ```
-    ## Extension Hooks
-
-    **Optional Pre-Hook**: {extension}
-    Command: `/{command}`
-    Description: {description}
-
-    Prompt: {prompt}
-    To execute: `/{command}`
-    ```
-    - **Mandatory hook** (`optional: false`):
-    ```
-    ## Extension Hooks
-
-    **Automatic Pre-Hook**: {extension}
-    Executing: `/{command}`
-    EXECUTE_COMMAND: {command}
-
-    Wait for the result of the hook command before proceeding to the Outline.
-    ```
-    After emitting the block above you MUST actually invoke the hook and wait for it to finish before continuing. Run it the same way you would run the command yourself in this agent/session (the invocation may differ from the literal `{command}` id shown above, e.g. a skills-mode agent runs it as `/skill:speckit-...` or `$speckit-...`). Emitting the block alone does not run the hook.
-- If no hooks are registered or `.specify/extensions.yml` does not exist, skip silently
-
 ## Outline
 
 The text the user typed after `__SPECKIT_COMMAND_SPECIFY__` in the triggering message **is** the feature description. Assume you always have it available in this conversation even if `{ARGS}` appears literally below. Do not ask the user to repeat it unless they provided an empty command.
@@ -75,13 +40,7 @@ Given that feature description, do this:
         - "Create a dashboard for analytics" → "analytics-dashboard"
         - "Fix payment processing timeout bug" → "fix-payment-timeout"
 
-2. **Branch creation** (optional, via hook):
-
-   If a `before_specify` hook ran successfully in the Pre-Execution Checks above, it will have created/switched to a git branch and output JSON containing `BRANCH_NAME` and `FEATURE_NUM`. Note these values for reference, but the branch name does **not** dictate the spec directory name.
-
-   If the user explicitly provided `GIT_BRANCH_NAME`, pass it through to the hook so the branch script uses the exact value as the branch name (bypassing all prefix/suffix generation).
-
-3. **Create the feature directory and resolve all Specify templates**:
+2. **Create the feature directory and resolve all Specify templates**:
 
    Specs live under the default `specs/` directory unless the user explicitly provides `SPECIFY_FEATURE_DIRECTORY`.
 
@@ -99,12 +58,12 @@ Given that feature description, do this:
     - Run `{SCRIPT}` from the repository root and parse `TEMPLATE_CONTENT` as `SPEC_TEMPLATE_CONTENT`, the active `spec-template`.
     - Run the same resolver command again, replacing the literal `spec-template` template argument in `{SCRIPT}` with `prototype-template`, and parse `TEMPLATE_CONTENT` as `PROTOTYPE_TEMPLATE_CONTENT`.
     - Run the same resolver command again, replacing the literal `spec-template` template argument in `{SCRIPT}` with `quickstart-template`, and parse `TEMPLATE_CONTENT` as `QUICKSTART_TEMPLATE_CONTENT`.
-    - Each shared resolver call composes project overrides, preset layers, and extension layers over its core template, including `append`, `prepend`, and `wrap` strategies. If any call fails, stop and report the resolution error. Never fall back to a single layer or copy a template file directly from disk.
+    - The shared resolver selects the project override if present, otherwise the Core template. If any call fails, stop and report the resolution error. Do not bypass the resolver or copy a template file directly from disk.
     - `mkdir -p SPECIFY_FEATURE_DIRECTORY`
     - Set `SPEC_FILE` to `SPECIFY_FEATURE_DIRECTORY/spec.md`
     - Set `PROTOTYPE_FILE` to `SPECIFY_FEATURE_DIRECTORY/prototype.html`
     - Set `QUICKSTART_FILE` to `SPECIFY_FEATURE_DIRECTORY/quickstart.md`
-    - Treat `SPEC_TEMPLATE_CONTENT`, `PROTOTYPE_TEMPLATE_CONTENT`, and `QUICKSTART_TEMPLATE_CONTENT` as the starting structures. Do not copy template files from disk: each resolved value is the fully composed active template.
+    - Treat `SPEC_TEMPLATE_CONTENT`, `PROTOTYPE_TEMPLATE_CONTENT`, and `QUICKSTART_TEMPLATE_CONTENT` as the starting structures. Do not copy template files from disk: each resolved value is the active template.
     - Persist the resolved path to `.specify/feature.json`:
      ```json
      {
@@ -119,13 +78,13 @@ Given that feature description, do this:
    **IMPORTANT**:
     - You must only create one feature per `__SPECKIT_COMMAND_SPECIFY__` invocation
     - The spec directory name and the git branch name are independent — they may be the same but that is the user's choice
-    - The feature directory and all three Specify artifacts are always created by this command, never by the hook
+    - The feature directory and all three Specify artifacts are always created by this command
 
-4. Use all three resolved template contents to understand the required sections, prototype contract, and UAT baseline schema.
+3. Use all three resolved template contents to understand the required sections, prototype contract, and UAT baseline schema.
 
-5. **IF EXISTS**: Load `/memory/constitution.md` for project principles and governance constraints.
+4. **IF EXISTS**: Load `/memory/constitution.md` for project principles and governance constraints.
 
-6. Follow this execution flow:
+5. Follow this execution flow:
     1. Parse user description from arguments
        If empty: ERROR "No feature description provided"
     2. Extract key concepts from description
@@ -181,12 +140,12 @@ Given that feature description, do this:
     9. Identify Key Entities (if data involved)
     10. Return: SUCCESS only when the specification, prototype, and UAT baseline are complete and internally consistent
 
-7. Write all three artifacts:
+6. Write all three artifacts:
     - Write the specification to `SPEC_FILE` using `SPEC_TEMPLATE_CONTENT`, replacing placeholders with concrete details from the feature description while preserving section order and required headings.
     - Write `prototype.html` to `PROTOTYPE_FILE` using `PROTOTYPE_TEMPLATE_CONTENT` as the starting structure. The file MUST contain raw standalone HTML, not a Markdown code fence or a link to an external prototype. Replace every bracketed placeholder and remove sample-only guidance, template comments, and all internal explanatory copy from the rendered page.
     - Write the UAT baseline to `QUICKSTART_FILE` using `QUICKSTART_TEMPLATE_CONTENT`. Replace every bracketed placeholder and remove the sample UAT instead of leaving generic acceptance content.
 
-8. **Specification Quality Validation**: After writing the three initial artifacts, validate them together:
+7. **Specification Quality Validation**: After writing the three initial artifacts, validate them together:
 
    a. **Create Spec Quality Checklist**: Generate a checklist file at `SPECIFY_FEATURE_DIRECTORY/checklists/requirements.md` using the checklist template structure with these validation items:
 
@@ -252,7 +211,7 @@ Given that feature description, do this:
 
    c. **Handle Validation Results**:
 
-    - **If all items pass**: Mark checklist complete and proceed to the Mandatory Post-Execution Hooks section
+    - **If all items pass**: Mark checklist complete and proceed to the Completion Report
 
     - **If items fail (excluding [NEEDS CLARIFICATION])**:
         1. List the failing items and specific issues
@@ -297,40 +256,6 @@ Given that feature description, do this:
 
    d. **Update Checklist**: After each validation iteration, update the checklist file with current pass/fail status
 
-## Mandatory Post-Execution Hooks
-
-**You MUST complete this section before reporting completion to the user.**
-
-Check if `.specify/extensions.yml` exists in the project root.
-- If it does not exist, or no hooks are registered under `hooks.after_specify`, skip to the Completion Report.
-- If it exists, read it and look for entries under the `hooks.after_specify` key.
-- If the YAML cannot be parsed or is invalid, do not skip silently: tell the user that `.specify/extensions.yml` could not be read (include the parser error) and that no hooks were checked, including any mandatory (`optional: false`) hooks registered there, then continue to the Completion Report.
-- Filter out hooks where `enabled` is explicitly `false`. Treat hooks without an `enabled` field as enabled by default.
-- For each remaining hook, do **not** attempt to interpret or evaluate hook `condition` expressions:
-    - If the hook has no `condition` field, or it is null/empty, treat the hook as executable
-    - If the hook defines a non-empty `condition`, skip the hook and leave condition evaluation to the HookExecutor implementation
-- For each executable hook, output the following based on its `optional` flag:
-    - **Mandatory hook** (`optional: false`) — **You MUST emit `EXECUTE_COMMAND:` for each mandatory hook**:
-    ```
-    ## Extension Hooks
-
-    **Automatic Hook**: {extension}
-    Executing: `/{command}`
-    EXECUTE_COMMAND: {command}
-    ```
-    After emitting the block above you MUST actually invoke the hook and wait for it to finish before continuing. Run it the same way you would run the command yourself in this agent/session (the invocation may differ from the literal `{command}` id shown above, e.g. a skills-mode agent runs it as `/skill:speckit-...` or `$speckit-...`). Emitting the block alone does not run the hook.
-    - **Optional hook** (`optional: true`):
-    ```
-    ## Extension Hooks
-
-    **Optional Hook**: {extension}
-    Command: `/{command}`
-    Description: {description}
-
-    Prompt: {prompt}
-    To execute: `/{command}`
-    ```
-
 ## Completion Report
 
 Report completion to the user with:
@@ -342,7 +267,7 @@ Report completion to the user with:
 
 Keep the completion message concise and user-facing. Report validation failures in detail only when the generated contract does not pass validation. Do not reproduce requirement mappings, prototype-anchor inventories, UAT matrices, or checklist contents after a successful validation; keep them in the artifacts.
 
-**NOTE:** Branch creation is handled by the `before_specify` hook (git extension). Feature directory creation and all three Specify artifacts are always handled by this core command.
+**NOTE:** Feature directory creation and all three Specify artifacts are always handled by this core command.
 
 ## Quick Guidelines
 
@@ -434,9 +359,8 @@ Success criteria must be:
 
 ## Done When
 
-- [ ] `SPEC_FILE`, `PROTOTYPE_FILE`, and `QUICKSTART_FILE` written from all three composed templates
+- [ ] `SPEC_FILE`, `PROTOTYPE_FILE`, and `QUICKSTART_FILE` written from all three resolved templates
 - [ ] Prototype is executable, self-contained, and authoritative for visible behavior
 - [ ] UAT baseline is complete, mapped, and entirely pending
 - [ ] All three artifacts pass the cross-artifact quality checklist
-- [ ] Extension hooks dispatched or skipped according to the rules in Mandatory Post-Execution Hooks above
 - [ ] Completion reported to user with all three paths, mapping summary, and checklist results

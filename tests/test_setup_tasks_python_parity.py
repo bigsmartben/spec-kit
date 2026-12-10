@@ -11,9 +11,7 @@ from tests.parity_helpers import (
     HAS_POWERSHELL,
     _bash_posix_path,
     bash_cmd,
-    break_wrap_layer,
     clean_env,
-    install_composition_stack,
     install_scripts,
     json_stdout,
     make_repo,
@@ -202,10 +200,11 @@ def test_python_override_template_wins_matches_bash(repo: Path) -> None:
 
 
 @requires_bash
-def test_all_variants_return_composed_tasks_template(repo: Path) -> None:
-    expected = install_composition_stack(
-        repo, "tasks-template", "# Tasks Template\n"
-    )
+def test_all_variants_return_overridden_tasks_template(repo: Path) -> None:
+    expected = "# Tasks override\n"
+    overrides = repo / ".specify" / "templates" / "overrides"
+    overrides.mkdir()
+    (overrides / "tasks-template.md").write_bytes(expected.encode("utf-8"))
 
     results = [
         run(bash_cmd(repo, SCRIPT, "--json"), repo),
@@ -218,23 +217,6 @@ def test_all_variants_return_composed_tasks_template(repo: Path) -> None:
     for variant, result in zip(("bash", "python", "powershell"), results):
         assert result.returncode == 0, (variant, result.stderr)
         assert json_stdout(result)["TASKS_TEMPLATE_CONTENT"] == expected, variant
-
-
-@requires_bash
-def test_all_variants_fail_for_broken_tasks_composition(repo: Path) -> None:
-    install_composition_stack(repo, "tasks-template", "# Tasks Template\n")
-    break_wrap_layer(repo, "tasks-template")
-
-    results = [
-        run(bash_cmd(repo, SCRIPT, "--json"), repo),
-        run(py_cmd(repo, SCRIPT, "--json"), repo),
-    ]
-    if HAS_POWERSHELL:
-        results.append(run(ps_cmd(repo, SCRIPT, "-Json"), repo))
-
-    for variant, result in zip(("bash", "python", "powershell"), results):
-        assert result.returncode != 0, (variant, result.stdout)
-    assert all(result.stdout == "" for result in results)
 
 
 @requires_bash

@@ -6,7 +6,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).parent.parent
 SPECIFY_TEMPLATE = REPO_ROOT / "templates" / "commands" / "specify.md"
 MAIN_LIST_START = "Given that feature description, do this:"
-MAIN_LIST_END = "## Mandatory Post-Execution Hooks"
+MAIN_LIST_END = "## Completion Report"
 
 
 def _main_execution_ordinals(text: str) -> list[int]:
@@ -36,4 +36,4 @@ def test_main_execution_list_is_sequential():
     ordinals = _main_execution_ordinals(SPECIFY_TEMPLATE.read_text(encoding="utf-8"))
 
     assert ordinals, "Could not find the main execution list in specify.md"
-    assert ordinals == list(range(1, 9))
+    assert ordinals == list(range(1, 8))

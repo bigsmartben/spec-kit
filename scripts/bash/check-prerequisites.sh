@@ -14,7 +14,7 @@
 #   --require-tasks     Require tasks.md to exist (for implementation phase)
 #   --include-tasks     Include tasks.md in AVAILABLE_DOCS list
 #   --paths-only        Only output path variables (no validation)
-#   --template NAME     Include composed template content in JSON output
+#   --template NAME     Include resolved template content in JSON output
 #   --help, -h          Show help message
 #
 # OUTPUTS:
@@ -74,7 +74,7 @@ OPTIONS:
   --require-tasks     Require tasks.md to exist (for implementation phase)
   --include-tasks     Include tasks.md in AVAILABLE_DOCS list
   --paths-only        Only output path variables (no prerequisite validation)
-  --template NAME     Include composed template content in JSON output
+  --template NAME     Include resolved template content in JSON output
   --help, -h          Show this help message
 
 EXAMPLES:

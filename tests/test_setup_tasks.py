@@ -298,148 +298,6 @@ def test_setup_tasks_bash_override_wins(tasks_repo: Path) -> None:
 
 
 @requires_bash
-def test_setup_tasks_bash_extension_wins_over_core(tasks_repo: Path) -> None:
-    """
-    When an extension template exists, setup-tasks.sh --json must resolve
-    tasks-template.md from the extension before falling back to the core path.
-    """
-    _minimal_feature(tasks_repo)
-
-    # FIX: real extension layout is .specify/extensions/<id>/templates/<name>.md
-    extension_dir = (
-        tasks_repo / ".specify" / "extensions" / "test-extension" / "templates"
-    )
-    extension_dir.mkdir(parents=True, exist_ok=True)
-    extension_file = extension_dir / "tasks-template.md"
-    extension_file.write_text("# extension tasks template\n", encoding="utf-8")
-
-    script = tasks_repo / ".specify" / "scripts" / "bash" / "setup-tasks.sh"
-
-    result = subprocess.run(
-        ["bash", str(script), "--json"],
-        cwd=tasks_repo,
-        capture_output=True,
-        text=True,
-        check=False,
-        env=_clean_env(),
-    )
-
-    assert result.returncode == 0, result.stderr + result.stdout
-
-    data = json.loads(result.stdout)
-    tasks_tmpl = Path(data["TASKS_TEMPLATE"])
-    assert tasks_tmpl.is_absolute(), "TASKS_TEMPLATE must be an absolute path"
-    assert tasks_tmpl.is_file(), "TASKS_TEMPLATE must point to an existing file"
-    assert tasks_tmpl == extension_file.resolve(), (
-        f"Expected extension path but got: {tasks_tmpl}"
-    )
-
-
-@requires_bash
-def test_setup_tasks_bash_preset_wins_over_extension(tasks_repo: Path) -> None:
-    """
-    When both preset and extension templates exist, setup-tasks.sh --json must
-    resolve the preset path because presets outrank extensions.
-    """
-    _minimal_feature(tasks_repo)
-
-    # FIX: real extension layout is .specify/extensions/<id>/templates/<name>.md
-    extension_dir = (
-        tasks_repo / ".specify" / "extensions" / "test-extension" / "templates"
-    )
-    extension_dir.mkdir(parents=True, exist_ok=True)
-    extension_file = extension_dir / "tasks-template.md"
-    extension_file.write_text("# extension tasks template\n", encoding="utf-8")
-
-    # FIX: real preset layout is .specify/presets/<id>/templates/<name>.md
-    preset_dir = tasks_repo / ".specify" / "presets" / "test-preset" / "templates"
-    preset_dir.mkdir(parents=True, exist_ok=True)
-    preset_file = preset_dir / "tasks-template.md"
-    preset_file.write_text("# preset tasks template\n", encoding="utf-8")
-
-    script = tasks_repo / ".specify" / "scripts" / "bash" / "setup-tasks.sh"
-
-    result = subprocess.run(
-        ["bash", str(script), "--json"],
-        cwd=tasks_repo,
-        capture_output=True,
-        text=True,
-        check=False,
-        env=_clean_env(),
-    )
-
-    assert result.returncode == 0, result.stderr + result.stdout
-
-    data = json.loads(result.stdout)
-    tasks_tmpl = Path(data["TASKS_TEMPLATE"])
-    assert tasks_tmpl.is_absolute(), "TASKS_TEMPLATE must be an absolute path"
-    assert tasks_tmpl.is_file(), "TASKS_TEMPLATE must point to an existing file"
-    assert tasks_tmpl == preset_file.resolve(), (
-        f"Expected preset path but got: {tasks_tmpl}"
-    )
-
-
-@requires_bash
-def test_setup_tasks_bash_preset_priority_order(tasks_repo: Path) -> None:
-    """
-    When two presets both provide tasks-template.md, the one listed first in
-    .specify/presets/.registry wins.
-    """
-    _minimal_feature(tasks_repo)
-
-    # resolve_template reads .specify/presets/.registry as a JSON object with a
-    # "presets" map where each entry has a numeric "priority" (lower = higher
-    # precedence). Create two presets; priority-1-preset wins over priority-2-preset.
-    high_priority_dir = (
-        tasks_repo / ".specify" / "presets" / "priority-1-preset" / "templates"
-    )
-    high_priority_dir.mkdir(parents=True, exist_ok=True)
-    high_priority_file = high_priority_dir / "tasks-template.md"
-    high_priority_file.write_text("# high priority preset tasks template\n", encoding="utf-8")
-    low_priority_dir = (
-        tasks_repo / ".specify" / "presets" / "priority-2-preset" / "templates"
-    )
-
-    low_priority_dir.mkdir(parents=True, exist_ok=True)
-    low_priority_file = low_priority_dir / "tasks-template.md"
-    low_priority_file.write_text("# low priority preset tasks template\n", encoding="utf-8")
-
-    # Write .registry JSON using the correct schema: object with "presets" map,
-    # each preset has a numeric "priority" (lower number = higher precedence).
-    registry_json = tasks_repo / ".specify" / "presets" / ".registry"
-    registry_json.write_text(
-        json.dumps({
-            "presets": {
-                "priority-1-preset": {"priority": 1, "enabled": True},
-                "priority-2-preset": {"priority": 2, "enabled": True},
-            }
-        }),
-        encoding="utf-8",
-    )
-
-    script = tasks_repo / ".specify" / "scripts" / "bash" / "setup-tasks.sh"
-
-    result = subprocess.run(
-        ["bash", str(script), "--json"],
-        cwd=tasks_repo,
-        capture_output=True,
-        text=True,
-        check=False,
-        env=_clean_env(),
-    )
-
-    assert result.returncode == 0, result.stderr + result.stdout
-
-    data = json.loads(result.stdout)
-    tasks_tmpl = Path(data["TASKS_TEMPLATE"])
-    assert tasks_tmpl.is_absolute(), "TASKS_TEMPLATE must be an absolute path"
-    assert tasks_tmpl.is_file(), "TASKS_TEMPLATE must point to an existing file"
-    assert tasks_tmpl == high_priority_file.resolve(), (
-        f"Expected high-priority preset path but got: {tasks_tmpl}"
-    )
-
-
-@requires_bash
 def test_setup_tasks_bash_missing_template_errors(tasks_repo: Path) -> None:
     """
     When tasks-template.md is absent from all locations, setup-tasks.sh must
@@ -462,178 +320,32 @@ def test_setup_tasks_bash_missing_template_errors(tasks_repo: Path) -> None:
         env=_clean_env(),
     )
 
-    assert result.returncode != 0
+    assert result.returncode == 1
     assert "ERROR" in result.stderr
     assert "tasks-template" in result.stderr
+    assert "run the speckit-init skill to install Spec Kit Core" in result.stderr
+    assert "specify init" not in result.stderr
+
+
+def _install_ignored_preset_and_extension_templates(repo: Path) -> None:
+    """Create legacy preset/extension layers that Core resolution must ignore."""
+    specify = repo / ".specify"
+    for root in ("presets", "extensions"):
+        layer = specify / root / f"legacy-{root}" / "templates"
+        layer.mkdir(parents=True, exist_ok=True)
+        (layer / "tasks-template.md").write_text(f"# {root} tasks template\n", encoding="utf-8")
+        (specify / root / ".registry").write_text("{not json", encoding="utf-8")
 
 
 @requires_bash
-def test_bash_command_hint_defaults_to_dot_without_integration_json(tasks_repo: Path) -> None:
-    integration_json = tasks_repo / ".specify" / "integration.json"
-    if integration_json.exists():
-        integration_json.unlink()
+def test_setup_tasks_bash_ignores_preset_and_extension_templates(tasks_repo: Path) -> None:
+    _minimal_feature(tasks_repo)
+    _install_ignored_preset_and_extension_templates(tasks_repo)
 
-    result = _run_bash_format_command(tasks_repo, "plan")
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "/speckit.plan"
-
-
-@requires_bash
-def test_bash_command_hint_rejects_invalid_invoke_separator(tasks_repo: Path) -> None:
-    _write_integration_state(tasks_repo, "claude", "/")
-
-    result = _run_bash_format_command(tasks_repo, "plan")
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "/speckit.plan"
-
-
-@requires_bash
-def test_bash_command_hint_normalizes_mixed_separators(tasks_repo: Path) -> None:
-    _write_integration_state(tasks_repo, "copilot", ".")
-
-    result = _run_bash_format_command(tasks_repo, "/speckit-git.commit")
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "/speckit.git.commit"
-
-    _write_integration_state(tasks_repo, "claude", "-")
-
-    result = _run_bash_format_command(tasks_repo, "speckit.git-commit")
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "/speckit-git-commit"
-
-
-@requires_bash
-def test_bash_command_hint_preserves_hyphens_inside_segments(tasks_repo: Path) -> None:
-    _write_integration_state(tasks_repo, "copilot", ".")
-
-    result = _run_bash_format_command(tasks_repo, "speckit.jira.sync-status")
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "/speckit.jira.sync-status"
-
-
-@requires_bash
-def test_installed_bash_formatter_uses_dollar_prefix(tmp_path: Path) -> None:
-    from specify_cli import _install_shared_infra
-
-    project = tmp_path / "bash-dollar-prefix"
-    project.mkdir()
-    (project / ".specify").mkdir()
-    _install_shared_infra(
-        project, "sh", invoke_separator="-", invoke_prefix="$"
-    )
-    _write_integration_state(project, "codex", "-")
-
-    result = _run_bash_format_command(project, "tasks")
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "$speckit-tasks"
-
-
-@requires_bash
-def test_installed_bash_formatter_uses_skill_colon_prefix(tmp_path: Path) -> None:
-    from specify_cli import _install_shared_infra
-
-    project = tmp_path / "bash-skill-colon-prefix"
-    project.mkdir()
-    (project / ".specify").mkdir()
-    _install_shared_infra(
-        project, "sh", invoke_separator="-", invoke_prefix="/skill:"
-    )
-    _write_integration_state(project, "kimi", "-")
-
-    result = _run_bash_format_command(project, "tasks")
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "/skill:speckit-tasks"
-
-
-def _install_broken_json_tool_stubs(repo: Path) -> Path:
-    """Create a bin dir with `jq` and `python3` stubs that exist but fail.
-
-    Mimics stock Windows + Git Bash, where a JSON tool may be missing or broken
-    and `python3` resolves to the Microsoft Store App Execution Alias stub: both
-    satisfy `command -v` yet fail at runtime (the alias exits 49). Prepending
-    this to PATH forces the invoke-separator parser past jq and python3 to its
-    awk text fallback (#3304).
-    """
-    stub_dir = repo / "_broken_bin"
-    stub_dir.mkdir(exist_ok=True)
-    for name in ("jq", "python3"):
-        stub = stub_dir / name
-        stub.write_text(
-            "#!/bin/sh\n"
-            'echo "simulated broken interpreter/tool" >&2\n'
-            "exit 49\n",
-            encoding="utf-8",
-            newline="\n",
-        )
-        stub.chmod(0o755)
-    return stub_dir
-
-
-@requires_bash
-def test_bash_command_hint_falls_back_to_awk_when_jq_and_python3_broken(
-    tasks_repo: Path,
-) -> None:
-    """Separator resolution survives broken jq and python3 stubs (#3304).
-
-    `get_invoke_separator` historically selected python3 by availability and
-    had no text fallback, so a Windows Store python3 stub made it silently
-    return "." even for `-`-separator integrations (e.g. forge), yielding a
-    wrong hint like `/speckit.plan`. The awk fallback must recover `-`.
-    """
-    _write_integration_state(tasks_repo, "forge", "-")
-    stub_dir = _install_broken_json_tool_stubs(tasks_repo)
-
-    script = tasks_repo / ".specify" / "scripts" / "bash" / "common.sh"
-    env = _clean_env()
-    env["PATH"] = f"{stub_dir}{os.pathsep}{env.get('PATH', '')}"
+    script = tasks_repo / ".specify" / "scripts" / "bash" / "setup-tasks.sh"
 
     result = subprocess.run(
-        [
-            "bash",
-            "-c",
-            'source "$1"; format_speckit_command "$2" "$PWD"',
-            "bash",
-            str(script),
-            "tasks",
-        ],
-        cwd=tasks_repo,
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "/speckit-tasks"
-
-
-@requires_bash
-def test_bash_command_hint_caches_invoke_separator_per_process(tasks_repo: Path) -> None:
-    _write_integration_state(tasks_repo, "claude", "-")
-    script = tasks_repo / ".specify" / "scripts" / "bash" / "common.sh"
-    dot_state = {
-        "integration": "copilot",
-        "default_integration": "copilot",
-        "installed_integrations": ["copilot"],
-        "integration_settings": {"copilot": {"invoke_separator": "."}},
-    }
-
-    result = subprocess.run(
-        [
-            "bash",
-            "-c",
-            'source "$1"; format_speckit_command specify "$PWD"; printf "%s" "$2" > .specify/integration.json; format_speckit_command tasks "$PWD"',
-            "bash",
-            str(script),
-            json.dumps(dot_state),
-        ],
+        ["bash", str(script), "--json"],
         cwd=tasks_repo,
         capture_output=True,
         text=True,
@@ -641,13 +353,39 @@ def test_bash_command_hint_caches_invoke_separator_per_process(tasks_repo: Path)
         env=_clean_env(),
     )
 
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines() == ["/speckit-specify", "/speckit-tasks"]
+    assert result.returncode == 0, result.stderr + result.stdout
+    data = json.loads(result.stdout)
+    assert Path(data["TASKS_TEMPLATE"]).name == "tasks-template.md"
+    assert Path(data["TASKS_TEMPLATE"]).parent.name == "templates"
+    assert data["TASKS_TEMPLATE_CONTENT"] == TASKS_TEMPLATE.read_text(encoding="utf-8")
 
 
 @requires_bash
-def test_setup_tasks_bash_uses_invoke_separator_in_specify_hint(tasks_repo: Path) -> None:
-    _write_integration_state(tasks_repo, "claude", "-")
+@pytest.mark.parametrize(
+    ("command_name", "expected"),
+    [
+        ("specify", "speckit-specify"),
+        ("speckit.tasks", "speckit-tasks"),
+        ("/speckit.specify", "speckit-specify"),
+        ("speckit-git.commit", "speckit-git-commit"),
+        ("speckit.jira.sync-status", "speckit-jira-sync-status"),
+    ],
+)
+def test_bash_command_hint_uses_neutral_skill_name(
+    tasks_repo: Path, command_name: str, expected: str
+) -> None:
+    # Legacy integration state must not influence the neutral Skill name.
+    _write_integration_state(tasks_repo, "copilot", ".")
+
+    result = _run_bash_format_command(tasks_repo, command_name)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == expected
+
+
+@requires_bash
+def test_setup_tasks_bash_uses_skill_name_in_specify_hint(tasks_repo: Path) -> None:
+    _write_integration_state(tasks_repo, "copilot", ".")
     feat = tasks_repo / "specs" / "001-my-feature"
     feat.mkdir(parents=True, exist_ok=True)
     (feat / "spec.md").write_text("# spec\n", encoding="utf-8")
@@ -665,12 +403,12 @@ def test_setup_tasks_bash_uses_invoke_separator_in_specify_hint(tasks_repo: Path
     )
 
     assert result.returncode != 0
-    assert "Run /speckit-specify first" in result.stderr
-    assert "/speckit.specify" not in result.stderr
+    assert "Run speckit-specify first" in result.stderr
+    assert "/speckit" not in result.stderr
 
 
 @requires_bash
-def test_check_prerequisites_bash_uses_invoke_separator_in_tasks_hint(
+def test_check_prerequisites_bash_uses_skill_name_in_tasks_hint(
     tasks_repo: Path,
 ) -> None:
     _write_integration_state(tasks_repo, "claude", "-")
@@ -688,8 +426,8 @@ def test_check_prerequisites_bash_uses_invoke_separator_in_tasks_hint(
     )
 
     assert result.returncode != 0
-    assert "Run /speckit-tasks first" in result.stderr
-    assert "/speckit.tasks" not in result.stderr
+    assert "Run speckit-tasks first" in result.stderr
+    assert "/speckit" not in result.stderr
 
 
 @requires_bash
@@ -833,8 +571,46 @@ def test_setup_tasks_ps_missing_template_errors(tasks_repo: Path) -> None:
         env=_clean_env(),
     )
 
-    assert result.returncode != 0
+    assert result.returncode == 1
     assert "tasks-template" in result.stderr.lower() or "tasks-template" in result.stdout.lower()
+    assert "run the speckit-init skill to install Spec Kit Core" in result.stderr
+    assert "specify init" not in result.stderr
+
+
+@pytest.mark.skipif(not (HAS_PWSH or _WINDOWS_POWERSHELL), reason="no PowerShell available")
+def test_setup_tasks_ps_ignores_preset_and_extension_templates(tasks_repo: Path) -> None:
+    _minimal_feature(tasks_repo)
+    _install_ignored_preset_and_extension_templates(tasks_repo)
+
+    result = _run_powershell_json_utf8(tasks_repo)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    data = json.loads(result.stdout)
+    assert Path(data["TASKS_TEMPLATE"]) == tasks_repo / ".specify" / "templates" / "tasks-template.md"
+    assert data["TASKS_TEMPLATE_CONTENT"] == TASKS_TEMPLATE.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(not (HAS_PWSH or _WINDOWS_POWERSHELL), reason="no PowerShell available")
+@pytest.mark.parametrize(
+    ("command_name", "expected"),
+    [
+        ("specify", "speckit-specify"),
+        ("speckit.tasks", "speckit-tasks"),
+        ("/speckit.specify", "speckit-specify"),
+        ("speckit-git.commit", "speckit-git-commit"),
+        ("speckit.jira.sync-status", "speckit-jira-sync-status"),
+    ],
+)
+def test_powershell_command_hint_uses_neutral_skill_name(
+    tasks_repo: Path, command_name: str, expected: str
+) -> None:
+    # Legacy integration state must not influence the neutral Skill name.
+    _write_integration_state(tasks_repo, "copilot", ".")
+
+    result = _run_powershell_format_command(tasks_repo, command_name)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == expected
 
 
 @pytest.mark.skipif(not (HAS_PWSH or _WINDOWS_POWERSHELL), reason="no PowerShell available")
@@ -928,57 +704,8 @@ def test_setup_tasks_ps_does_not_match_wildcard_shaped_neighbor(
 
 
 @pytest.mark.skipif(not (HAS_PWSH or _WINDOWS_POWERSHELL), reason="no PowerShell available")
-def test_powershell_command_hint_normalizes_mixed_separators(
-    tasks_repo: Path,
-) -> None:
+def test_setup_tasks_ps_uses_skill_name_in_specify_hint(tasks_repo: Path) -> None:
     _write_integration_state(tasks_repo, "copilot", ".")
-
-    result = _run_powershell_format_command(tasks_repo, "/speckit-git.commit")
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "/speckit.git.commit"
-
-    _write_integration_state(tasks_repo, "claude", "-")
-
-    result = _run_powershell_format_command(tasks_repo, "speckit.git-commit")
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "/speckit-git-commit"
-
-
-@pytest.mark.skipif(not (HAS_PWSH or _WINDOWS_POWERSHELL), reason="no PowerShell available")
-def test_installed_powershell_formatter_uses_dollar_prefix(tmp_path: Path) -> None:
-    from specify_cli import _install_shared_infra
-
-    project = tmp_path / "powershell-dollar-prefix"
-    project.mkdir()
-    (project / ".specify").mkdir()
-    _install_shared_infra(
-        project, "ps", invoke_separator="-", invoke_prefix="$"
-    )
-    _write_integration_state(project, "codex", "-")
-
-    result = _run_powershell_format_command(project, "tasks")
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "$speckit-tasks"
-
-
-@pytest.mark.skipif(not (HAS_PWSH or _WINDOWS_POWERSHELL), reason="no PowerShell available")
-def test_powershell_command_hint_preserves_hyphens_inside_segments(
-    tasks_repo: Path,
-) -> None:
-    _write_integration_state(tasks_repo, "copilot", ".")
-
-    result = _run_powershell_format_command(tasks_repo, "speckit.jira.sync-status")
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "/speckit.jira.sync-status"
-
-
-@pytest.mark.skipif(not (HAS_PWSH or _WINDOWS_POWERSHELL), reason="no PowerShell available")
-def test_setup_tasks_ps_uses_invoke_separator_in_specify_hint(tasks_repo: Path) -> None:
-    _write_integration_state(tasks_repo, "claude", "-")
     feat = tasks_repo / "specs" / "001-my-feature"
     feat.mkdir(parents=True, exist_ok=True)
     (feat / "spec.md").write_text("# spec\n", encoding="utf-8")
@@ -998,12 +725,12 @@ def test_setup_tasks_ps_uses_invoke_separator_in_specify_hint(tasks_repo: Path) 
 
     output = result.stderr + result.stdout
     assert result.returncode != 0
-    assert "Run /speckit-specify first" in output
-    assert "/speckit.specify" not in output
+    assert "Run speckit-specify first" in output
+    assert "/speckit" not in output
 
 
 @pytest.mark.skipif(not (HAS_PWSH or _WINDOWS_POWERSHELL), reason="no PowerShell available")
-def test_check_prerequisites_ps_uses_invoke_separator_in_tasks_hint(
+def test_check_prerequisites_ps_uses_skill_name_in_tasks_hint(
     tasks_repo: Path,
 ) -> None:
     _write_integration_state(tasks_repo, "claude", "-")
@@ -1023,8 +750,8 @@ def test_check_prerequisites_ps_uses_invoke_separator_in_tasks_hint(
 
     output = result.stderr + result.stdout
     assert result.returncode != 0
-    assert "Run /speckit-tasks first" in output
-    assert "/speckit.tasks" not in output
+    assert "Run speckit-tasks first" in output
+    assert "/speckit" not in output
 
 
 @pytest.mark.skipif(not (HAS_PWSH or _WINDOWS_POWERSHELL), reason="no PowerShell available")
@@ -1152,7 +879,7 @@ def test_powershell_command_path_format(powershell_command_repo: Path) -> None:
     result = _run_powershell_format_command(powershell_command_repo, command_name)
 
     assert result.returncode == 0, result.stderr + result.stdout
-    assert result.stdout.strip() == f"/speckit.{command_name}"
+    assert result.stdout.strip() == f"speckit-{command_name}"
 
 
 @pytest.mark.parametrize("state", ["populated", "empty", "missing"])

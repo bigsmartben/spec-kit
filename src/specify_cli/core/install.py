@@ -40,7 +40,6 @@ feature.json
 core.lock
 """
 _SKIPPED_TEMPLATES = frozenset({"vscode-settings.json"})
-_COMMON_SCRIPTS = frozenset({"common.sh", "common.ps1", "common.py"})
 
 
 class CoreInstallError(Exception):
@@ -55,7 +54,6 @@ class CoreAssets:
     templates: Path
     scripts: Path
     workflows: Path
-    section_engine: Path
 
 
 @dataclass(frozen=True)
@@ -101,7 +99,6 @@ class CoreUninstallResult:
 
 def locate_core_assets() -> CoreAssets:
     """Return the packaged Core asset locations (wheel ``core_pack`` or checkout)."""
-    section_engine = Path(__file__).resolve().parent.parent / "markdown_sections.py"
     core_pack = _locate_core_pack()
     if core_pack is not None:
         return CoreAssets(
@@ -109,7 +106,6 @@ def locate_core_assets() -> CoreAssets:
             templates=core_pack / "templates",
             scripts=core_pack / "scripts",
             workflows=core_pack / "workflows",
-            section_engine=section_engine,
         )
     root = _repo_root()
     return CoreAssets(
@@ -117,7 +113,6 @@ def locate_core_assets() -> CoreAssets:
         templates=root / "templates",
         scripts=root / "scripts",
         workflows=root / "workflows",
-        section_engine=section_engine,
     )
 
 
@@ -168,11 +163,8 @@ def plan_core_files(
         variant_src = assets.scripts / variant
         if not variant_src.is_dir():
             raise CoreInstallError(f"Core scripts not found: {variant_src}")
-        sources = list(_iter_files(variant_src))
-        rels = {src.relative_to(variant_src).as_posix(): src for src in sources}
-        if any(src.name in _COMMON_SCRIPTS for src in sources):
-            rels.setdefault(assets.section_engine.name, assets.section_engine)
-        for rel, src in sorted(rels.items()):
+        for src in _iter_files(variant_src):
+            rel = src.relative_to(variant_src).as_posix()
             data = src.read_bytes()
             planned.append(
                 PlannedFile(f".specify/scripts/{variant}/{rel}", data, _script_mode(src, data))

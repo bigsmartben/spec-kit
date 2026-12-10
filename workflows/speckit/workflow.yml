@@ -2,44 +2,25 @@ schema_version: "1.0"
 workflow:
   id: "speckit"
   name: "Full SDD Cycle"
-  version: "1.0.3"
+  version: "2.0.0"
   author: "GitHub"
   description: "Runs specify → tasks → implement with a specification review gate"
 
 requires:
   # The frozen three-artifact contract and Task workflow ship together.
   speckit_version: ">=1.4.4.dev0"
-  integrations:
-    # The three commands below (specify, tasks, implement) are core
-    # spec-kit commands provided by every integration. The list here is an
-    # advisory, non-exhaustive compatibility hint following the documented
-    # ``any: [...]`` schema -- it is NOT a closed set. The workflow runs
-    # against any integration the project was initialized with, including
-    # ones not listed below, as long as that integration provides the three
-    # core commands referenced in ``steps``.
-    any:
-      - "alquimia"
-      - "claude"
-      - "copilot"
-      - "gemini"
-      - "opencode"
 
 inputs:
   spec:
     type: string
     required: true
     prompt: "Describe what you want to build"
-  integration:
-    type: string
-    default: "auto"
-    prompt: "Integration to use (e.g. claude, copilot, gemini; 'auto' uses the project's initialized integration)"
   speckit_review_spec_verdict:
     type: string
     default: ""
 steps:
   - id: specify
     command: speckit.specify
-    integration: "{{ inputs.integration }}"
     input:
       args: "{{ inputs.spec }}"
 
@@ -52,12 +33,10 @@ steps:
 
   - id: tasks
     command: speckit.tasks
-    integration: "{{ inputs.integration }}"
     input:
       args: "{{ inputs.spec }}"
 
   - id: implement
     command: speckit.implement
-    integration: "{{ inputs.integration }}"
     input:
       args: "{{ inputs.spec }}"

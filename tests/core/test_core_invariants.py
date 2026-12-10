@@ -132,6 +132,33 @@ def test_speckit_workflow_shape_is_frozen() -> None:
     assert inputs["speckit_review_spec_verdict"]["default"] == ""
 
 
+def test_speckit_workflow_is_integration_neutral() -> None:
+    data = yaml.safe_load(WORKFLOW_FILE.read_text(encoding="utf-8"))
+    assert "integrations" not in (data.get("requires") or {})
+    assert "integration" not in data["inputs"]
+    for step in data["steps"]:
+        assert "integration" not in step, step["id"]
+
+
+def test_core_commands_have_no_hook_preset_or_extension_coupling() -> None:
+    forbidden = (
+        "extensions.yml",
+        "hooks.before_",
+        "hooks.after_",
+        "Extension Hooks",
+        "extension hook",
+        ".specify/presets",
+        ".specify/extensions",
+        "Pre-Execution Checks",
+        "Post-Execution Checks",
+    )
+    for name in CORE_COMMANDS:
+        text = (COMMANDS_DIR / f"{name}.md").read_text(encoding="utf-8")
+        lowered = text.lower()
+        for token in forbidden:
+            assert token.lower() not in lowered, (name, token)
+
+
 def test_core_artifact_templates_exist() -> None:
     for name in ARTIFACT_TEMPLATES:
         assert (REPO_ROOT / "templates" / name).is_file(), name

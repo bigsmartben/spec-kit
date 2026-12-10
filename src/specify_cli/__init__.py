@@ -498,6 +498,12 @@ from .bundles._commands import register as _register_bundle_cmds  # noqa: E402
 _register_bundle_cmds(app)
 
 
+# ===== Core Commands =====
+
+from .core._commands import register as _register_core_cmds  # noqa: E402
+_register_core_cmds(app)
+
+
 # ===== Workflow Commands =====
 
 # Moved to workflows/_commands.py — registered here to preserve CLI surface.

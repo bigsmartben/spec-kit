@@ -20,6 +20,8 @@ dependencies = [
 
 [project.scripts]
 specify = "specify_cli:main"
+speckit = "specify_cli:main"
+speckit-install = "specify_cli.core.installer_cli:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -43,6 +45,8 @@ packages = ["src/specify_cli"]
 "scripts/bash" = "specify_cli/core_pack/scripts/bash"
 "scripts/powershell" = "specify_cli/core_pack/scripts/powershell"
 "scripts/python" = "specify_cli/core_pack/scripts/python"
+# Global host bootstrap Skill written by `speckit-install`
+"skills/speckit-init" = "specify_cli/core_pack/skills/speckit-init"
 # Bundled extensions (installable via `specify extension add <name>`)
 "extensions/git" = "specify_cli/core_pack/extensions/git"
 "extensions/agent-context" = "specify_cli/core_pack/extensions/agent-context"

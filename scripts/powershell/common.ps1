@@ -362,15 +362,18 @@ function Get-Python3Command {
         if ($resolvedExtension -in @('.cmd', '.bat')) {
             continue
         }
-        $args = if ($candidate.Count -gt 1) { @($candidate[1..($candidate.Count - 1)]) } else { @() }
+        # Pass the array directly: Windows PowerShell 5.1 splatting splits a
+        # native argument such as '-3' into '-' and '3', which makes py.exe
+        # read a script from stdin and hang.
+        $candidateArgs = @($candidate | Select-Object -Skip 1)
         $savedErrorActionPreference = $ErrorActionPreference
         try {
             $ErrorActionPreference = 'Continue'
-            $ver = & $exe @args --version 2>$null
+            $ver = & $exe $candidateArgs --version 2>$null
             if ($LASTEXITCODE -ne 0 -or -not ($ver -match 'Python 3')) {
                 continue
             }
-            & $exe @args -c 'import yaml' *> $null
+            & $exe $candidateArgs -c 'import yaml' *> $null
             if ($LASTEXITCODE -eq 0) {
                 return @($candidate)
             }
@@ -660,9 +663,9 @@ function Resolve-TemplateContent {
                 if (Test-Path -LiteralPath $manifest) {
                     try {
                         # Use Python to parse YAML manifest for strategy and file path
-                        $pyArgs = if ($pyCmd.Count -gt 1) { $pyCmd[1..($pyCmd.Count-1)] } else { @() }
+                        $pyArgs = @($pyCmd | Select-Object -Skip 1)
                         $pyStderrFile = [System.IO.Path]::GetTempFileName()
-                        $stratResult = & $pyCmd[0] @pyArgs -c @"
+                        $stratResult = & $pyCmd[0] $pyArgs -c @"
 import sys, base64
 try:
     import yaml
@@ -855,11 +858,11 @@ except Exception as exc:
                 try {
                     $utf8 = New-Object System.Text.UTF8Encoding($false)
                     [System.IO.File]::WriteAllText($inputFile, $content, $utf8)
-                    $pyArgs = if ($pyCmd.Count -gt 1) { $pyCmd[1..($pyCmd.Count-1)] } else { @() }
+                    $pyArgs = @($pyCmd | Select-Object -Skip 1)
                     $savedErrorActionPreference = $ErrorActionPreference
                     try {
                         $ErrorActionPreference = 'Continue'
-                        & $pyCmd[0] @pyArgs $sectionEngine `
+                        & $pyCmd[0] $pyArgs $sectionEngine `
                             --preset $layerPresets[$i] --artifact $TemplateName `
                             --input $inputFile --output $outputFile `
                             --selector-base64 -- $layerSelectors[$i] $path 2>$errorFile

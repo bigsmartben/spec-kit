@@ -1001,6 +1001,11 @@ def _workflow_run_payload(state: Any) -> dict[str, Any]:
     gate = _gate_outcome(state)
     if gate is not None:
         payload["gate"] = gate
+    from .handoff import pending_request
+
+    request = pending_request(state)
+    if request is not None:
+        payload["request"] = request
     error = _failed_step_error(state)
     if error is not None:
         payload["error"] = error
@@ -1847,6 +1852,8 @@ def register(app: typer.Typer) -> None:
     # isort: off
     from . import command_run  # noqa: F401 -- registers handler
     from . import command_resume  # noqa: F401 -- registers handler
+    from . import command_complete  # noqa: F401 -- registers handler
+    from . import command_next  # noqa: F401 -- registers handler
     from . import command_status  # noqa: F401 -- registers handler
     from . import command_definition  # noqa: F401 -- registers handler
     from . import command_list  # noqa: F401 -- registers handler

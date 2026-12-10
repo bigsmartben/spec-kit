@@ -15,6 +15,7 @@ from specify_cli.integrations.base import (
 from specify_cli.integrations.installer import project_dispatch
 from specify_cli.workflows.base import StepBase, StepContext, StepResult, StepStatus
 from specify_cli.workflows.expressions import evaluate_expression
+from specify_cli.workflows.handoff import handoff_step, uses_handoff
 from specify_cli.workflows.step._capture import (
     capture_errors,
     capture_failure,
@@ -196,6 +197,16 @@ class CommandStep(StepBase):
             "integration_args": integration_args,
             "integration_options": integration_options,
         }
+
+        if uses_handoff(integration):
+            return handoff_step(
+                config,
+                context,
+                kind="command",
+                base_output=output,
+                operation=command,
+                args=args_str,
+            )
 
         # Attempt CLI dispatch. Integration-specific runtime validation occurs
         # before executable detection so malformed options remain actionable

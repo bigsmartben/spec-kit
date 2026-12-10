@@ -189,8 +189,11 @@ def workflow_run(
         cli.console.print(f"[red]Error:[/red] {cli._escape_markup(err_msg)}")
 
     if state.status.value == "paused":
-        cli.console.print(
-            f"\nResume with: [cyan]specify workflow resume {state.run_id}[/cyan]"
-        )
+        from ._command_resume_flow import print_pending_request
+
+        if not print_pending_request(state):
+            cli.console.print(
+                f"\nResume with: [cyan]specify workflow resume {state.run_id}[/cyan]"
+            )
 
     raise cli.typer.Exit(cli._run_outcome_exit_code(state.status.value))

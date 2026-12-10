@@ -61,6 +61,17 @@ _WRITE_AND_EXECUTION: frozenset[WorkflowCapability] = frozenset(
 
 WORKFLOW_TOOLS = (
     WorkflowToolInventory(
+        operation_id="workflow.complete",
+        cli_path="specify workflow complete",
+        mcp_tool_name="specify_workflow_complete",
+        disposition_reason=(
+            "Records a Harness step outcome, then continues the run through the "
+            "shared resume flow; no shared typed complete contract or MCP adapter."
+        ),
+        capabilities=_WRITE_AND_EXECUTION,
+        network_access="optional",
+    ),
+    WorkflowToolInventory(
         operation_id="workflow.add",
         cli_path="specify workflow add",
         mcp_tool_name="specify_workflow_add",
@@ -125,6 +136,17 @@ WORKFLOW_TOOLS = (
         contract_version=WORKFLOW_LIST_OPERATION.contract_version,
         capabilities=WORKFLOW_LIST_OPERATION.capabilities,
         network_access=WORKFLOW_LIST_OPERATION.network_access,
+    ),
+    WorkflowToolInventory(
+        operation_id="workflow.next",
+        cli_path="specify workflow next",
+        mcp_tool_name="specify_workflow_next",
+        disposition_reason=(
+            "Next-action selection and rendering over RunState live in "
+            "command_next; no shared typed next operation or MCP adapter."
+        ),
+        capabilities=_LOCAL_READ,
+        network_access="none",
     ),
     WorkflowToolInventory(
         operation_id="workflow.remove",

@@ -16,6 +16,7 @@ from specify_cli.integrations.base import (
 from specify_cli.integrations.installer import project_dispatch
 from specify_cli.workflows.base import StepBase, StepContext, StepResult, StepStatus
 from specify_cli.workflows.expressions import evaluate_expression
+from specify_cli.workflows.handoff import handoff_step, uses_handoff
 from specify_cli.workflows.step._capture import (
     capture_errors,
     capture_failure,
@@ -136,6 +137,11 @@ class PromptStep(StepBase):
             "model": model,
             **dispatch.outputs,
         }
+
+        if uses_handoff(integration):
+            return handoff_step(
+                config, context, kind="prompt", base_output=output, prompt=prompt
+            )
 
         # Attempt CLI dispatch. A rejected dispatch setting fails the step;
         # any other error propagates.

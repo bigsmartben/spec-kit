@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/github/spec-kit/contracts/step-outcome.schema.json",
+  "title": "Spec Kit step outcome",
+  "description": "Result the Harness records with `workflow complete`. Stored as the step's output (`steps.<id>.output`).",
+  "type": "object",
+  "required": ["request_id", "status", "output", "evidence", "error"],
+  "properties": {
+    "request_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The run's pending request id (`--request`)."
+    },
+    "status": {"enum": ["completed", "failed"]},
+    "output": {
+      "type": ["string", "null"],
+      "description": "UTF-8 text from `--output-file`, at most 1 MiB."
+    },
+    "evidence": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "description": "Artifact paths from `--evidence`, stored as given."
+    },
+    "error": {
+      "type": ["string", "null"],
+      "description": "Failure description from `--error`."
+    }
+  },
+  "additionalProperties": false
+}

@@ -25,6 +25,7 @@ from .composition import (
     validate_runtime_call,
 )
 from .expressions import evaluate_condition, evaluate_expression
+from .handoff import HANDOFF_KEY, HANDOFF_STEP_TYPES, handoff_state
 
 HALTING = {"paused", "failed", "aborted"}
 EXECUTION_VERSION = 2
@@ -457,9 +458,11 @@ class MissingImplementation:
 
 
 class Execution:
-    def __init__(self, engine, state, registry, *, rebind=False):
+    def __init__(self, engine, state, registry, *, rebind=False, handoff=None):
         self.engine, self.state, self.registry = engine, state, registry
         self.rebind = rebind
+        # A validated Harness outcome for the run's pending step request.
+        self.handoff = handoff
 
     def project(self, context, name, result, *, public, qualified):
         """Apply an occurrence result to its local and public views."""
@@ -711,6 +714,11 @@ class Execution:
                 # The node keeps its result so resume can retry after reinstalling.
                 error = unknown_step_error(kind)
                 return MissingImplementation(error)
+            if kind in HANDOFF_STEP_TYPES:
+                handoff, consumed = handoff_state(node, qualified, self.handoff)
+                if consumed:
+                    self.handoff = None
+                config = {**config, HANDOFF_KEY: handoff}
             result = impl.execute(config, context)
             expansion = {}
             if kind == "fan-out":

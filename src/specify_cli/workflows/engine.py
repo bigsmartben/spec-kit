@@ -1246,6 +1246,8 @@ class WorkflowEngine:
         self,
         run_id: str,
         inputs: dict[str, Any] | None = None,
+        *,
+        outcome: dict[str, Any] | None = None,
     ) -> RunState:
         """Resume a paused or failed workflow run.
 
@@ -1254,11 +1256,20 @@ class WorkflowEngine:
         path used by :meth:`execute`, so the resumed step sees updated
         workflow inputs. Keys not supplied keep their persisted values; an
         empty/``None`` ``inputs`` leaves the run's inputs unchanged.
+
+        ``outcome`` is a Harness result built by
+        :func:`~specify_cli.workflows.handoff.build_outcome`. It must settle
+        the run's pending step request; otherwise ``HandoffError`` is raised
+        before the run state changes.
         """
         self._execution_state.set(None)
         self._load_integrations()
         state = RunState.load(run_id, self.project_root)
         self._execution_state.set(state)
+        if outcome is not None:
+            from .handoff import check_outcome
+
+            check_outcome(state, outcome)
         if state.status not in (RunStatus.PAUSED, RunStatus.FAILED):
             msg = f"Cannot resume run {run_id!r} with status {state.status.value!r}."
             raise ValueError(msg)
@@ -1335,6 +1346,7 @@ class WorkflowEngine:
                 remaining_steps, context, state, STEP_REGISTRY,
                 step_offset=step_offset,
                 rebind=bool(inputs),
+                handoff=outcome,
             )
         except KeyboardInterrupt:
             state.status = RunStatus.PAUSED
@@ -1366,6 +1378,7 @@ class WorkflowEngine:
         *,
         step_offset: int = 0,
         rebind: bool = False,
+        handoff: dict[str, Any] | None = None,
     ) -> None:
         """Execute or resume the persisted tree (legacy indices adapt once)."""
         from ._execution import Execution, active_step, new_execution
@@ -1376,7 +1389,7 @@ class WorkflowEngine:
             state.save()
         context.steps = deepcopy(state.execution.get("initial", {}))
         tree = state.execution["sequence"]
-        executor = Execution(self, state, registry, rebind=rebind)
+        executor = Execution(self, state, registry, rebind=rebind, handoff=handoff)
         try:
             outcome, error = executor.run(
                 tree, context, (state.workflow_id,), root=True

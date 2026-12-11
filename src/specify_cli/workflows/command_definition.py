@@ -1,10 +1,10 @@
-"""Command handler for ``specify workflow definition``."""
+"""Command handler for ``speckit workflow definition``."""
 
 from __future__ import annotations
 
 import sys
 
-from .._installed_list_json import InstalledListJSONCommand, emit_json_error
+from .._json_cli import StrictJSONCommand, emit_json_error
 from .._project import ProjectResolutionError, resolve_specify_project_root
 from . import _commands as cli
 from ._storage import WorkflowStorageError, validate_workflow_storage
@@ -13,14 +13,14 @@ from ._storage import WorkflowStorageError, validate_workflow_storage
 def _require_json_flag(json_output: bool) -> None:
     if not json_output:
         print(
-            "specify workflow definition requires --json for now; "
+            "speckit workflow definition requires --json for now; "
             "text output is not yet implemented.",
             file=sys.stderr,
         )
         raise cli.typer.Exit(2)
 
 
-@cli.workflow_app.command("definition", cls=InstalledListJSONCommand)
+@cli.workflow_app.command("definition", cls=StrictJSONCommand)
 def workflow_definition(
     run_id: str = cli.typer.Argument(..., help="Run ID to inspect"),
     json_output: bool = cli.typer.Option(

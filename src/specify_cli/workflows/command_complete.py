@@ -1,4 +1,4 @@
-"""Command handler for ``specify workflow complete``."""
+"""Command handler for ``speckit workflow complete``."""
 
 from __future__ import annotations
 

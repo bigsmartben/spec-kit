@@ -1,4 +1,4 @@
-"""Shared project-resolution helpers for the Specify CLI."""
+"""Shared project-resolution helpers for the Core CLI."""
 
 from __future__ import annotations
 
@@ -114,9 +114,7 @@ def _resolve_init_dir_override() -> Path | None:
 def resolve_specify_project_root() -> Path:
     """Return the active project root without rendering errors.
 
-    This is deliberately separate from ``_require_specify_project`` so the
-    installed-list JSON contract can send structured failures to stderr without
-    changing the Rich diagnostics used by every other project-scoped command.
+    The calling adapter selects its output format for any resolution error.
     """
     override = _resolve_init_dir_override_unrendered()
     if override is not None:

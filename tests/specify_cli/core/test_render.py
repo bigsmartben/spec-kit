@@ -19,6 +19,7 @@ from specify_cli.core.render import (
 )
 
 COMMANDS_DIR = _repo_root() / "templates" / "commands"
+PY_SCRIPT = re.compile(r"^\s*py: (scripts/python/\S+\.py)", re.MULTILINE)
 CORE_SKILLS = {
     "speckit-analyze",
     "speckit-checklist",
@@ -55,29 +56,6 @@ def test_renders_every_core_command_deterministically(script_type: str) -> None:
         assert "/speckit." not in body
 
 
-def test_matches_skills_integration_output_modulo_invocation_prefix(tmp_path: Path) -> None:
-    from specify_cli.integrations import INTEGRATION_REGISTRY
-    from specify_cli.integrations.manifest import IntegrationManifest
-
-    integration = INTEGRATION_REGISTRY["codex"]
-    integration.setup(tmp_path, IntegrationManifest("codex", tmp_path), script_type="sh")
-
-    def normalize(body: str) -> str:
-        body = re.sub(r"\$(speckit-)", r"\1", body)
-        lines = [line for line in body.splitlines() if "from hook command names" not in line]
-        return "\n".join(lines).strip()
-
-    for skill in render_skills(COMMANDS_DIR, "sh"):
-        theirs = (tmp_path / ".agents" / "skills" / skill.name / "SKILL.md").read_text(
-            encoding="utf-8"
-        )
-        their_meta, their_body = split_frontmatter(theirs)
-        our_meta, our_body = split_frontmatter(skill.content)
-        assert our_meta["name"] == their_meta["name"]
-        assert our_meta["description"] == their_meta["description"]
-        assert normalize(our_body.split("\n## Handoffs\n")[0]) == normalize(their_body)
-
-
 def test_script_placeholder_uses_selected_variant(tmp_path: Path) -> None:
     template = _write_template(
         tmp_path,
@@ -94,6 +72,19 @@ def test_script_placeholder_uses_selected_variant(tmp_path: Path) -> None:
     assert "`py3 .specify/scripts/python/run.py --json`" in render_skill(
         template, "py", python_interpreter="py3"
     ).content
+
+
+def test_python_skills_invoke_shipped_scripts() -> None:
+    names = set()
+    for template in COMMANDS_DIR.glob("*.md"):
+        match = PY_SCRIPT.search(template.read_text(encoding="utf-8"))
+        if match:
+            names.add(template.stem)
+            script = match.group(1)
+            assert (_repo_root() / script).is_file()
+            skill = render_skill(template, "py", python_interpreter="python3")
+            assert f"python3 .specify/{script}" in skill.content
+    assert {"implement", "clarify", "tasks"} <= names
 
 
 def test_missing_script_variant_is_rejected(tmp_path: Path) -> None:

@@ -30,11 +30,11 @@ If previous feature artifacts were retired, use the maintained requirements and
 decision records to establish context rather than assuming the constitution
 alone specifies the feature.
 
-1. Use `/speckit.specify` to create a new feature directory under `specs/`, or
+1. Use `speckit-specify` to create a new feature directory under `specs/`, or
    revise the frozen `spec.md`, `prototype.html`, and `quickstart.md` together.
-2. Run `/speckit.tasks` to regenerate the independently deliverable
+2. Run `speckit-tasks` to regenerate the independently deliverable
    requirement-level work packages from that contract.
-3. Run `/speckit.analyze` to report cross-artifact inconsistencies before
+3. Run `speckit-analyze` to report cross-artifact inconsistencies before
    implementation.
 
 Core has no dedicated command that automatically reconciles differences among
@@ -53,7 +53,7 @@ contradicting a spec that is meant to remain trustworthy.
 All persistence models use the same delivery process:
 specify -> tasks -> implement.
 
-1. Run `/speckit.implement` against the explicit intended artifacts.
+1. Run `speckit-implement` against the explicit intended artifacts.
 2. Execute the mapped UAT scenarios and review the resulting implementation.
 3. Confirm Implement changed only `Status`, `Actual Result`, `Evidence`, and
    `Deviation` in each completed `quickstart.md` UAT entry.

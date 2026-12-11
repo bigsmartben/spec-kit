@@ -1,4 +1,4 @@
-"""Command handler for ``specify workflow next``."""
+"""Command handler for ``speckit workflow next``."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def workflow_next(
     ),
 ):
     """Show the next action needed to advance a workflow run."""
-    project_root = cli._require_specify_project(load_integrations=False)
+    project_root = cli._require_specify_project()
     err = cli._error_console(json_output)
     try:
         state = cli._load_run_state(run_id, project_root)

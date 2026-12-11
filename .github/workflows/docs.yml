@@ -7,7 +7,6 @@ on:
     branches: ["main"]
     paths:
       - 'docs/**'
-      - 'presets/catalog.community.json'
       - '.github/workflows/docs.yml'
 
   # Allows you to run this workflow manually from the Actions tab
@@ -28,7 +27,7 @@ concurrency:
 jobs:
   # Build job
   build:
-    if: github.repository == 'github/spec-kit'
+    if: github.repository == 'bigsmartben/spec-kit'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -43,11 +42,6 @@ jobs:
 
       - name: Setup DocFX
         run: dotnet tool install -g docfx
-
-      - name: Generate community preset documentation
-        run: python3 docs/generate_presets.py --fetch-stars
-        env:
-          GH_TOKEN: ${{ github.token }}
 
       - name: Build with DocFX
         run: |
@@ -64,7 +58,7 @@ jobs:
 
   # Deploy job
   deploy:
-    if: github.repository == 'github/spec-kit'
+    if: github.repository == 'bigsmartben/spec-kit'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

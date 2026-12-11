@@ -78,13 +78,13 @@ agreement; it does not guarantee that the deployed provider still supports it.
 ## Using the Spec Kit workflow
 
 1. **Establish intent and identify the interfaces.** Capture the desired user
-   behavior with `/speckit.specify`. Identify which components provide and
+   behavior with `speckit-specify`. Identify which components provide and
    consume each interaction. If no contract exists, defining it is part of the
    work, not a prerequisite that must already have been completed elsewhere.
    Keep the frozen contract at the observable level: inputs, outputs, errors,
    retries, compatibility expectations, and UAT references.
 2. **Package the outcomes without designing the interface.** Run
-   `/speckit.tasks` for provider and consumer work. Task packages the contract
+   `speckit-tasks` for provider and consumer work. Task packages the contract
    obligations, dependencies, and UAT coverage but does not choose a schema
    format, protocol, architecture, or repository path. Missing obligations or
    contradictory consumer/provider requirements block back to Specify.
@@ -100,7 +100,7 @@ agreement; it does not guarantee that the deployed provider still supports it.
    negative-case, and real integration verification as required by the mapped
    work packages. Consumer tests against mocks are useful but do not establish
    that the real provider conforms.
-5. **Implement and validate each side.** Use `/speckit.implement` in each
+5. **Implement and validate each side.** Use `speckit-implement` in each
    project, then run the agreed checks and mapped UAT scenarios. Implement
    updates only `Status`, `Actual Result`, `Evidence`, and `Deviation` in the
    matching UAT entries. If execution reveals a missing or conflicting product

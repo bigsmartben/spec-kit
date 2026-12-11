@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import shutil
 from pathlib import Path
 
 import pytest
@@ -324,68 +322,15 @@ steps:
         Returns the run_id. The gate step pauses without any interactive
         input, giving a resumable run tied to an installed workflow ID.
         """
-        src = project_dir / "gated-src"
-        src.mkdir(exist_ok=True)
+        src = project_dir / ".specify" / "workflows" / "gated-wf"
+        src.mkdir(parents=True, exist_ok=True)
         (src / "workflow.yml").write_text(self._GATED_WORKFLOW_YAML, encoding="utf-8")
-        result = runner.invoke(app, ["workflow", "add", str(src), "--dev"])
-        assert result.exit_code == 0, result.output
 
         result = runner.invoke(app, ["workflow", "run", "gated-wf", "--json"])
         assert result.exit_code == 0, result.output
         payload = json.loads(result.stdout)
         assert payload["status"] == "paused"
         return payload["run_id"]
-
-    def test_resume_blocks_when_installed_workflow_disabled(
-        self, project_dir, monkeypatch
-    ):
-        """A run started from an installed workflow must not resume once
-        that workflow is disabled. engine.resume() replays the persisted
-        run directly from disk with no registry awareness at all, so the
-        installed workflow's origin (id + owning registry root) is
-        persisted at run start and re-checked against the registry's
-        *current* state before resuming, mirroring `workflow run`'s
-        disabled guard."""
-        from typer.testing import CliRunner
-        from specify_cli import app
-
-        monkeypatch.chdir(project_dir)
-        runner = CliRunner()
-        run_id = self._install_and_run_gated(runner, app, project_dir)
-
-        result = runner.invoke(app, ["workflow", "disable", "gated-wf"])
-        assert result.exit_code == 0, result.output
-
-        result = runner.invoke(app, ["workflow", "resume", run_id])
-        assert result.exit_code != 0
-        assert "disabled" in result.output
-
-        # Re-enabling must unblock the exact same run.
-        result = runner.invoke(app, ["workflow", "enable", "gated-wf"])
-        assert result.exit_code == 0, result.output
-        result = runner.invoke(app, ["workflow", "resume", run_id, "--json"])
-        assert result.exit_code == 0, result.output
-        resumed = json.loads(result.stdout)
-        assert resumed["run_id"] == run_id
-
-    def test_resume_rejects_corrupted_registry_entry(
-        self, project_dir, monkeypatch
-    ):
-        from typer.testing import CliRunner
-        from specify_cli import app
-        from specify_cli.workflows.catalog import WorkflowRegistry
-
-        monkeypatch.chdir(project_dir)
-        runner = CliRunner()
-        run_id = self._install_and_run_gated(runner, app, project_dir)
-
-        registry = WorkflowRegistry(project_dir)
-        registry.data["workflows"]["gated-wf"] = "corrupted"
-        registry.save()
-
-        result = runner.invoke(app, ["workflow", "resume", run_id])
-        assert result.exit_code != 0
-        assert "corrupted" in result.output
 
     def test_resume_preload_io_error_is_reported_cleanly(
         self, project_dir, monkeypatch
@@ -493,206 +438,6 @@ steps:
 
         reloaded = json.loads(state_path.read_text(encoding="utf-8"))
         assert reloaded["status"] == "paused"
-
-    def test_resume_legacy_run_respects_current_disabled_state(
-        self, project_dir, monkeypatch
-    ):
-        """Legacy runs infer same-project registry ownership before resume."""
-        from typer.testing import CliRunner
-        from specify_cli import app
-
-        monkeypatch.chdir(project_dir)
-        runner = CliRunner()
-        run_id = self._install_and_run_gated(runner, app, project_dir)
-
-        state_path = (
-            project_dir / ".specify" / "workflows" / "runs" / run_id / "state.json"
-        )
-        data = json.loads(state_path.read_text(encoding="utf-8"))
-        data.pop("installed_workflow_id", None)
-        data.pop("installed_registry_root", None)
-        state_path.write_text(json.dumps(data), encoding="utf-8")
-
-        result = runner.invoke(app, ["workflow", "disable", "gated-wf"])
-        assert result.exit_code == 0, result.output
-
-        result = runner.invoke(app, ["workflow", "resume", run_id, "--json"])
-        assert result.exit_code != 0
-        assert "disabled" in result.output
-
-    def test_resume_migrates_legacy_installed_origin_metadata(
-        self, project_dir, monkeypatch
-    ):
-        from typer.testing import CliRunner
-        from specify_cli import app
-
-        monkeypatch.chdir(project_dir)
-        runner = CliRunner()
-        run_id = self._install_and_run_gated(runner, app, project_dir)
-
-        state_path = (
-            project_dir / ".specify" / "workflows" / "runs" / run_id / "state.json"
-        )
-        data = json.loads(state_path.read_text(encoding="utf-8"))
-        data.pop("installed_workflow_id", None)
-        data.pop("installed_registry_root", None)
-        state_path.write_text(json.dumps(data), encoding="utf-8")
-
-        result = runner.invoke(app, ["workflow", "resume", run_id, "--json"])
-        assert result.exit_code == 0, result.output
-
-        migrated = json.loads(state_path.read_text(encoding="utf-8"))
-        assert migrated["installed_workflow_id"] == "gated-wf"
-        assert migrated["installed_registry_root"] is None
-
-    def test_resume_blocks_after_project_moved_following_disable(
-        self, temp_dir, monkeypatch
-    ):
-        """Renaming/moving the entire project after starting a run must not
-        let a subsequent disable-then-resume bypass the guard. Persisting
-        the run's *creation-time absolute* project path would make resume
-        open a now-nonexistent old root (WorkflowRegistry falls back to an
-        empty default there), missing the disabled entry that actually
-        lives in the *current* (moved) project's registry. The common,
-        same-project case must instead re-derive the owning root from the
-        project's current location on every resume."""
-        from typer.testing import CliRunner
-        from specify_cli import app
-
-        project_v1 = temp_dir / "project-v1"
-        (project_v1 / ".specify" / "workflows").mkdir(parents=True)
-        monkeypatch.chdir(project_v1)
-        runner = CliRunner()
-        run_id = self._install_and_run_gated(runner, app, project_v1)
-
-        project_v2 = temp_dir / "project-v2"
-        monkeypatch.chdir(temp_dir)
-        shutil.move(str(project_v1), str(project_v2))
-        monkeypatch.chdir(project_v2)
-
-        result = runner.invoke(app, ["workflow", "disable", "gated-wf"])
-        assert result.exit_code == 0, result.output
-
-        result = runner.invoke(app, ["workflow", "resume", run_id])
-        assert result.exit_code != 0
-        assert "disabled" in result.output
-
-    def test_resume_after_project_moved_still_works_when_enabled(
-        self, temp_dir, monkeypatch
-    ):
-        """The inverse of the move regression: an enabled workflow's run
-        must still resume normally after the project is moved -- the
-        current-project fallback must not itself block legitimate
-        resumes."""
-        from typer.testing import CliRunner
-        from specify_cli import app
-
-        project_v1 = temp_dir / "project-v1-ok"
-        (project_v1 / ".specify" / "workflows").mkdir(parents=True)
-        monkeypatch.chdir(project_v1)
-        runner = CliRunner()
-        run_id = self._install_and_run_gated(runner, app, project_v1)
-
-        project_v2 = temp_dir / "project-v2-ok"
-        monkeypatch.chdir(temp_dir)
-        shutil.move(str(project_v1), str(project_v2))
-        monkeypatch.chdir(project_v2)
-
-        result = runner.invoke(app, ["workflow", "resume", run_id, "--json"])
-        assert result.exit_code == 0, result.output
-
-    @pytest.mark.skipif(not hasattr(os, "symlink"), reason="symlinks are unavailable")
-    def test_resume_respects_cross_project_registry_root(
-        self, temp_dir, monkeypatch
-    ):
-        """A run started via a direct workflow.yml path belonging to a
-        different project than the cwd used for `workflow run`/`workflow
-        resume` must still gate resuming on *that* owning project's
-        registry, not the cwd project's (which has no entry for this ID
-        at all). This is the genuine cross-project case that must remain
-        unaffected by only special-casing the common same-project one."""
-        from typer.testing import CliRunner
-        from specify_cli import app
-
-        owner_project = temp_dir / "owner-project"
-        (owner_project / ".specify" / "workflows").mkdir(parents=True)
-        monkeypatch.chdir(owner_project)
-        runner = CliRunner()
-        src = owner_project / "gated-src"
-        src.mkdir()
-        (src / "workflow.yml").write_text(self._GATED_WORKFLOW_YAML, encoding="utf-8")
-        result = runner.invoke(app, ["workflow", "add", str(src), "--dev"])
-        assert result.exit_code == 0, result.output
-
-        unrelated_cwd = temp_dir / "unrelated-cwd"
-        unrelated_cwd.mkdir()
-        monkeypatch.chdir(unrelated_cwd)
-
-        owner_alias = temp_dir / "owner-project-alias"
-        owner_alias.symlink_to(owner_project, target_is_directory=True)
-        target = owner_alias / ".specify" / "workflows" / "gated-wf" / "workflow.yml"
-        result = runner.invoke(app, ["workflow", "run", str(target), "--json"])
-        assert result.exit_code == 0, result.output
-        run_id = json.loads(result.stdout)["run_id"]
-        state_path = (
-            unrelated_cwd
-            / ".specify"
-            / "workflows"
-            / "runs"
-            / run_id
-            / "state.json"
-        )
-        state = json.loads(state_path.read_text(encoding="utf-8"))
-        assert state["installed_registry_root"] == str(owner_project.resolve())
-
-        monkeypatch.chdir(owner_project)
-        result = runner.invoke(app, ["workflow", "disable", "gated-wf"])
-        assert result.exit_code == 0, result.output
-
-        # Resume must run from unrelated_cwd (where this run's own
-        # state.json actually lives) yet still be blocked by the owner
-        # project's disabled entry.
-        monkeypatch.chdir(unrelated_cwd)
-        result = runner.invoke(app, ["workflow", "resume", run_id])
-        assert result.exit_code != 0
-        assert "disabled" in result.output
-
-    def test_resume_rejects_missing_cross_project_owner_root(
-        self, temp_dir, monkeypatch
-    ):
-        """A vanished explicit cross-project owner cannot be safely
-        rediscovered, so resume must fail closed instead of consulting the
-        unrelated project that stores the run state."""
-        from typer.testing import CliRunner
-        from specify_cli import app
-
-        owner_project = temp_dir / "owner-project-2"
-        (owner_project / ".specify" / "workflows").mkdir(parents=True)
-        monkeypatch.chdir(owner_project)
-        runner = CliRunner()
-        src = owner_project / "gated-src"
-        src.mkdir()
-        (src / "workflow.yml").write_text(self._GATED_WORKFLOW_YAML, encoding="utf-8")
-        result = runner.invoke(app, ["workflow", "add", str(src), "--dev"])
-        assert result.exit_code == 0, result.output
-
-        unrelated_cwd = temp_dir / "unrelated-cwd-2"
-        unrelated_cwd.mkdir()
-        monkeypatch.chdir(unrelated_cwd)
-
-        target = owner_project / ".specify" / "workflows" / "gated-wf" / "workflow.yml"
-        result = runner.invoke(app, ["workflow", "run", str(target), "--json"])
-        assert result.exit_code == 0, result.output
-        run_id = json.loads(result.stdout)["run_id"]
-
-        # owner_project vanishes entirely -- its persisted absolute root
-        # is now dangling.
-        shutil.rmtree(owner_project)
-
-        result = runner.invoke(app, ["workflow", "resume", run_id])
-        assert result.exit_code != 0
-        assert "owner" in result.output.lower()
-        assert "unavailable" in result.output.lower()
 
     @pytest.mark.parametrize(
         "field, bad_value",

@@ -23,12 +23,8 @@ from typing import Any
 
 import yaml
 
-from ..integration_state import (
-    default_integration_key,
-    try_read_integration_json,
-)
-from ..integrations.base import DISPATCH_SETTINGS, dispatch_setting_value_error
 from .base import RunStatus, StepContext
+from .handoff import REMOVED_DEFAULTS
 
 
 # -- Safe parsing ---------------------------------------------------------
@@ -78,7 +74,7 @@ class WorkflowDefinition:
         # (which reads those parsed attributes) reports the missing
         # ``workflow.id``/``workflow.name``. ``self.data`` is deliberately left
         # holding the raw value, since it is what gets written back out when a
-        # definition is serialized. Mirrors the default_options guard below.
+        # definition is serialized.
         if not isinstance(workflow, dict):
             workflow = {}
         self.id: str = workflow.get("id", "")
@@ -88,30 +84,7 @@ class WorkflowDefinition:
         self.description: str = workflow.get("description", "")
         self.schema_version: str = data.get("schema_version", "1.0")
 
-        # Defaults
-        # Keep malformed values intact until ``validate_workflow`` can report
-        # them. ``None`` remains the supported "no defaults" form for options
-        # and retains its existing runtime representation as an empty mapping.
-        self.default_integration: Any = workflow.get("integration")
-        self.default_model: Any = workflow.get("model")
-        self.default_reasoning_effort: Any = workflow.get("reasoning_effort")
-        self.default_context_size: Any = workflow.get("context_size")
-        raw_default_options = workflow.get("options")
-        self.default_options: Any = (
-            {} if raw_default_options is None else raw_default_options
-        )
-
-        # Advisory pre-conditions (spec-kit version / integrations a workflow
-        # expects). Validated by ``validate_workflow`` (recognized keys only;
-        # see ``_RECOGNIZED_REQUIRES_KEYS``) but NOT enforced at run time — they
-        # are not a security boundary. In particular there is no
-        # ``requires.permissions`` capability gate: shell steps always run with
-        # the user's privileges.
-        #
-        # Holds the raw parsed value, so before ``validate_workflow`` runs it may
-        # be a non-mapping (``None`` for a bare ``requires:``, a list for
-        # ``requires: []``, etc.); typed ``Any`` rather than ``dict[str, Any]``
-        # to avoid implying it is always a mapping at this point.
+        # Advisory Spec Kit version requirement.
         self.requires: Any = data.get("requires", {})
 
         # Inputs
@@ -148,6 +121,20 @@ def workflow_dir_for(definition: WorkflowDefinition) -> str | None:
     return str(definition.source_path.resolve().parent)
 
 
+def load_workflow_id(project_root: Path, workflow_id: str) -> WorkflowDefinition:
+    """Load only the local definition matching *workflow_id*."""
+    from ._storage import read_local_workflow
+
+    path, content = read_local_workflow(project_root, workflow_id)
+    definition = WorkflowDefinition.from_string(content)
+    definition.source_path = path
+    if definition.id != workflow_id:
+        raise ValueError(
+            f"Workflow {workflow_id!r} resolves to mismatched ID {definition.id!r}"
+        )
+    return definition
+
+
 # -- Workflow Validation --------------------------------------------------
 
 # ID format: lowercase alphanumeric with hyphens
@@ -161,70 +148,23 @@ def _is_valid_workflow_version(value: object) -> bool:
         and _WORKFLOW_VERSION_PATTERN.fullmatch(value) is not None
     )
 
-# Keys accepted under a workflow's ``requires`` block: the advisory
-# pre-conditions documented for workflows (``speckit_version`` and
-# ``integrations``). This is the *workflow* schema only — the bundle manifest's
-# ``requires`` (see ``bundler/models/manifest.py``) is a separate schema that
-# also carries ``tools``/``mcp``; those are not workflow ``requires`` keys.
-# Any other key — notably ``permissions`` — is rejected by ``validate_workflow``
-# so it is never mistaken for an enforced runtime control.
-_RECOGNIZED_REQUIRES_KEYS = frozenset({"speckit_version", "integrations"})
+_RECOGNIZED_REQUIRES_KEYS = frozenset({"speckit_version"})
 
 # Valid step types (matching STEP_REGISTRY keys)
 def _get_valid_step_types() -> set[str]:
-    """Return valid step types from the registry, with a built-in fallback."""
+    """Return the explicitly registered step types."""
     from . import STEP_REGISTRY
-    if STEP_REGISTRY:
-        return set(STEP_REGISTRY.keys())
-    return {
-        "command", "shell", "prompt", "gate", "if", "init", "slot",
-        "switch", "while", "do-while", "fan-out", "fan-in", "workflow",
-    }
+
+    return set(STEP_REGISTRY)
 
 
-def _dispatch_default_errors(definition: WorkflowDefinition) -> list[str]:
-    """Return validation errors for workflow defaults inherited by dispatch steps."""
-    errors: list[str] = []
-
-    if (
-        definition.default_integration is not None
-        and not isinstance(definition.default_integration, str)
-    ):
-        errors.append(
-            "'workflow.integration' must be a string or null, got "
-            f"{type(definition.default_integration).__name__} "
-            f"({definition.default_integration!r})."
-        )
-
-    if (
-        definition.default_model is not None
-        and not isinstance(definition.default_model, str)
-    ):
-        errors.append(
-            "'workflow.model' must be a string or null, got "
-            f"{type(definition.default_model).__name__} "
-            f"({definition.default_model!r})."
-        )
-
-    if not isinstance(definition.default_options, dict):
-        errors.append(
-            "'workflow.options' must be a mapping or null, got "
-            f"{type(definition.default_options).__name__} "
-            f"({definition.default_options!r})."
-        )
-
-    # ``null`` and ``""`` leave a dispatch setting unset, and the step checks an
-    # expression once it is resolved. An error reports only a malformed value's
-    # type and length.
-    for name in DISPATCH_SETTINGS:
-        value = getattr(definition, f"default_{name}")
-        if value is None or value == "" or (isinstance(value, str) and "{{" in value):
-            continue
-        problem = dispatch_setting_value_error(f"workflow.{name}", value)
-        if problem is not None:
-            errors.append(problem)
-
-    return errors
+def _removed_workflow_fields(definition: WorkflowDefinition) -> list[str]:
+    workflow = definition.data.get("workflow")
+    fields = REMOVED_DEFAULTS.intersection(workflow) if isinstance(workflow, dict) else set()
+    return [
+        f"'workflow.{name}' is not supported; command and prompt execution belongs to the Harness."
+        for name in sorted(fields)
+    ]
 
 
 def validate_workflow(definition: WorkflowDefinition) -> list[str]:
@@ -286,10 +226,7 @@ def validate_workflow(definition: WorkflowDefinition) -> list[str]:
             f"semantic versioning (expected X.Y.Z)."
         )
 
-    # Workflow-level dispatch defaults are inherited by command and prompt
-    # steps. Validate their shapes before an invalid value reaches dispatch, or
-    # (for options) is silently normalized away during construction.
-    errors.extend(_dispatch_default_errors(definition))
+    errors.extend(_removed_workflow_fields(definition))
 
     # -- Inputs -----------------------------------------------------------
     if not isinstance(definition.inputs, dict):
@@ -306,13 +243,7 @@ def validate_workflow(definition: WorkflowDefinition) -> list[str]:
                     f"Must be 'string', 'number', or 'boolean'."
                 )
 
-            # ``enum`` must be a list. Checked here — not only via the
-            # ``_coerce_input`` call below — because that call is reached only
-            # when a ``default`` is present, and the ``integration: auto`` case
-            # strips ``enum`` before coercing; a scalar/string ``enum`` on an
-            # input with no default (or the auto-integration default) would
-            # otherwise slip through here and then crash ``_resolve_inputs`` with
-            # a raw ``TypeError`` at run time. ``None`` means "no enum".
+            # Report an invalid enum separately from a wrong-typed default.
             enum_values = input_def.get("enum")
             if enum_values is not None and not isinstance(enum_values, list):
                 errors.append(
@@ -320,41 +251,11 @@ def validate_workflow(definition: WorkflowDefinition) -> list[str]:
                     f"got {type(enum_values).__name__}."
                 )
 
-            # Validate the default eagerly so authoring mistakes (e.g. a
-            # default not in the declared enum, or a non-numeric default for
-            # a number input) surface at install/validation time instead of
-            # at workflow-execution time. ``"auto"`` for the integration
-            # input is a runtime-resolved sentinel, so only the
-            # enum-membership check is exempted for that exact case — the
-            # declared type is still enforced (e.g. ``type: number`` paired
-            # with ``default: "auto"`` is still rejected).
-            enum_is_valid = enum_values is None or isinstance(enum_values, list)
             if "default" in input_def:
                 default_value = input_def["default"]
-                is_auto_integration = (
-                    input_name == "integration" and default_value == "auto"
-                )
-                # Strip ``enum`` from the definition handed to ``_coerce_input``
-                # when either:
-                #   * this is the auto-integration sentinel (enum-membership is
-                #     a runtime concern, exempted for ``"auto"``), or
-                #   * the ``enum`` is malformed (non-list) and already reported
-                #     above — leaving it in would make ``_coerce_input`` re-raise
-                #     the same enum-shape error re-framed as an "invalid default"
-                #     (a confusing duplicate).
-                # Removing *only* ``enum`` (rather than skipping the check
-                # entirely) preserves the default's type validation: a
-                # ``type: string`` input with ``default: 5, enum: 5`` still
-                # reports the wrong-typed default alongside the enum error,
-                # instead of hiding it.
-                strip_enum = is_auto_integration or not enum_is_valid
-                validation_input_def: dict[str, Any] = input_def
-                if strip_enum and "enum" in input_def:
-                    validation_input_def = {
-                        key: value
-                        for key, value in input_def.items()
-                        if key != "enum"
-                    }
+                validation_input_def = input_def
+                if enum_values is not None and not isinstance(enum_values, list):
+                    validation_input_def = {key: val for key, val in input_def.items() if key != "enum"}
                 try:
                     WorkflowEngine._coerce_input(
                         input_name, default_value, validation_input_def
@@ -365,18 +266,7 @@ def validate_workflow(definition: WorkflowDefinition) -> list[str]:
                     )
 
     # -- Requires ---------------------------------------------------------
-    # ``requires`` declares advisory pre-conditions (the spec-kit version and
-    # integrations a workflow expects). Only a fixed set of keys is recognized;
-    # reject anything else so authoring typos surface here instead of being
-    # silently ignored at runtime. In particular ``requires.permissions`` is
-    # rejected explicitly: it reads like a runtime capability gate, but no such
-    # gate exists — a ``shell`` step always runs with the user's privileges, so
-    # declaring it would give a false sense of sandboxing.
-    #
-    # Mirror ``inputs`` validation: an omitted block defaults to ``{}`` and is
-    # valid, but any present-but-non-mapping value — ``requires:`` (YAML null),
-    # ``requires: []`` or ``requires: ''`` — is an authoring error and must
-    # surface here rather than be silently ignored at runtime.
+    # Requirements are advisory, not a permission boundary.
     if not isinstance(definition.requires, dict):
         errors.append("'requires' must be a mapping (or omitted).")
     else:
@@ -483,12 +373,6 @@ def _validate_steps(
             step_errors = step_impl.validate(step_config)
             errors.extend(step_errors)
 
-        if step_type == "slot" and inside_fan_out:
-            errors.append(
-                f"Slot step {step_id!r} is not supported inside fan-out "
-                "templates because overlays cannot address runtime-multiplied "
-                "templates."
-            )
 
         # Validate optional `continue_on_error` field. The engine honours
         # this on any step that returns StepStatus.FAILED so the pipeline can route
@@ -777,7 +661,7 @@ class RunState:
     def definition_path(self) -> Path:
         """Snapshot of the workflow definition the run was started with.
 
-        Storage contract: ``resume`` and ``specify workflow definition`` both
+        Storage contract: ``resume`` and ``speckit workflow definition`` both
         read this file, so its location and persisted shape must not change.
         """
         return self.runs_dir / "workflow.yml"
@@ -897,7 +781,7 @@ class RunState:
 
         Validates ``run_id`` against ``_RUN_ID_PATTERN`` *before* building
         the lookup path. Without this guard, a caller passing a value like
-        ``../escape`` (e.g. via ``specify workflow resume`` CLI argument)
+        ``../escape`` (e.g. via ``speckit workflow resume`` CLI argument)
         would interpolate path-traversal segments into
         ``runs_dir`` below, letting ``state_path.exists()`` probe arbitrary
         paths and ``json.load`` read attacker-planted JSON from outside
@@ -1058,8 +942,11 @@ class RunState:
 class WorkflowEngine:
     """Orchestrator that loads, validates, and executes workflow definitions."""
 
-    def __init__(self, project_root: Path | None = None) -> None:
+    def __init__(
+        self, project_root: Path | None = None, *, allow_gate_prompt: bool = True,
+    ) -> None:
         self.project_root = project_root or Path(".")
+        self.allow_gate_prompt = allow_gate_prompt
         self.on_step_start: Any = None  # Callable[[str, str], None] | None
         # Serializes on_step_start so a concurrent fan-out can't interleave the
         # callback's output (the CLI sets it to a console.print lambda). Uncontended
@@ -1068,15 +955,6 @@ class WorkflowEngine:
         self._execution_state: ContextVar[RunState | None] = ContextVar(
             "workflow_execution_state", default=None
         )
-
-    def _load_integrations(self) -> None:
-        from ..integrations import load_installed_integrations
-        from ..integrations.installer import IntegrationInstallError
-
-        try:
-            load_installed_integrations(self.project_root)
-        except OSError as exc:
-            raise IntegrationInstallError(f"Cannot load installed integrations: {exc}") from exc
 
     def load_workflow(self, source: str | Path) -> WorkflowDefinition:
         """Load a workflow from an installed ID or a local YAML path.
@@ -1099,36 +977,13 @@ class WorkflowEngine:
         ValueError:
             If the workflow YAML is invalid.
         """
-        from .overlay import WorkflowResolver
-
         path = Path(source).expanduser()
 
         # Try as a direct file path first
         if path.suffix.lower() in (".yml", ".yaml") and path.is_file():
             return WorkflowDefinition.from_yaml(path)
 
-        # Try as an installed workflow ID, resolving any overlays.
-        resolver = WorkflowResolver(self.project_root)
-        try:
-            return resolver.resolve(str(source))
-        except FileNotFoundError:
-            # Fall back to the direct workflow.yml path so callers still get
-            # the original error when the workflow id is not installed.
-            pass
-
-        # Legacy direct path check for workflows installed without registry entries.
-        installed_path = (
-            self.project_root
-            / ".specify"
-            / "workflows"
-            / str(source)
-            / "workflow.yml"
-        )
-        if installed_path.exists():
-            return WorkflowDefinition.from_yaml(installed_path)
-
-        msg = f"Workflow not found: {source}"
-        raise FileNotFoundError(msg)
+        return load_workflow_id(self.project_root, str(source))
 
     def validate(self, definition: WorkflowDefinition) -> list[str]:
         """Validate a workflow definition."""
@@ -1164,10 +1019,9 @@ class WorkflowEngine:
         The final ``RunState`` after execution completes (or pauses).
         """
         self._execution_state.set(None)
-        self._load_integrations()
-        dispatch_default_errors = _dispatch_default_errors(definition)
-        if dispatch_default_errors:
-            raise ValueError(" ".join(dispatch_default_errors))
+        unsupported_fields = _removed_workflow_fields(definition)
+        if unsupported_fields:
+            raise ValueError(" ".join(unsupported_fields))
 
         from . import STEP_REGISTRY
 
@@ -1195,7 +1049,7 @@ class WorkflowEngine:
 
         # Persist the definition the run was started with. Storage contract
         # (see RunState.definition_path): read by resume and by
-        # `specify workflow definition`; do not change location or content.
+        # `speckit workflow definition`; do not change location or content.
         state.runs_dir.mkdir(parents=True, exist_ok=True)
         with open(state.definition_path, "w", encoding="utf-8") as f:
             yaml.safe_dump(definition.data, f, sort_keys=False, allow_unicode=True)
@@ -1208,14 +1062,10 @@ class WorkflowEngine:
 
         context = StepContext(
             inputs=resolved_inputs,
-            default_integration=definition.default_integration,
-            default_model=definition.default_model,
-            default_options=definition.default_options,
             project_root=str(self.project_root),
             run_id=state.run_id,
             workflow_dir=workflow_dir,
-            default_reasoning_effort=definition.default_reasoning_effort,
-            default_context_size=definition.default_context_size,
+            allow_gate_prompt=self.allow_gate_prompt,
         )
 
         # Execute steps
@@ -1263,7 +1113,6 @@ class WorkflowEngine:
         before the run state changes.
         """
         self._execution_state.set(None)
-        self._load_integrations()
         state = RunState.load(run_id, self.project_root)
         self._execution_state.set(state)
         if outcome is not None:
@@ -1306,9 +1155,9 @@ class WorkflowEngine:
                 current_step_index=state.current_step_index,
             )
 
-        dispatch_default_errors = _dispatch_default_errors(definition)
-        if dispatch_default_errors:
-            raise ValueError(" ".join(dispatch_default_errors))
+        unsupported_fields = _removed_workflow_fields(definition)
+        if unsupported_fields:
+            raise ValueError(" ".join(unsupported_fields))
 
         # Merge any newly-supplied inputs over the persisted ones and
         # re-validate through the same typing path as the initial run.
@@ -1319,15 +1168,11 @@ class WorkflowEngine:
         context = StepContext(
             inputs=state.inputs,
             steps=state.step_results,
-            default_integration=definition.default_integration,
-            default_model=definition.default_model,
-            default_options=definition.default_options,
             project_root=str(self.project_root),
             run_id=state.run_id,
             is_resume=True,
             workflow_dir=state.workflow_dir,
-            default_reasoning_effort=definition.default_reasoning_effort,
-            default_context_size=definition.default_context_size,
+            allow_gate_prompt=self.allow_gate_prompt,
         )
 
         from . import STEP_REGISTRY
@@ -1420,50 +1265,16 @@ class WorkflowEngine:
             if not isinstance(input_def, dict):
                 continue
             if name in provided:
-                # Resolve sentinels for explicitly-provided values too: a
-                # caller passing ``{"integration": "auto"}`` (which the
-                # workflow prompt advertises as a valid value) must be
-                # treated identically to omitting the input and letting the
-                # default flow through, so dispatch never sees the literal
-                # sentinel.
-                value = self._resolve_default(name, provided[name])
+                value = provided[name]
             elif "default" in input_def:
-                value = self._resolve_default(name, input_def["default"])
+                value = input_def["default"]
             elif input_def.get("required", False):
                 msg = f"Required input {name!r} not provided."
                 raise ValueError(msg)
             else:
                 continue
 
-            # When the ``integration`` default could not be resolved against
-            # project state and falls back to the literal ``"auto"``
-            # sentinel, strip ``enum`` from the input definition before
-            # coercion so a workflow that lists specific integrations in
-            # ``enum`` does not crash at runtime on the sentinel value.
-            # NOTE: only enum-membership is skipped; ``_coerce_input``
-            # still enforces the declared ``type`` against the filtered
-            # definition (``string`` rejects non-strings, ``number`` rejects
-            # bools and uncoercible values, ``boolean`` rejects non-bools),
-            # so ill-typed values still fail fast here.
-            #
-            # ``execute()`` accepts unvalidated definitions, so a malformed
-            # (non-list) ``enum`` can reach here. Only strip a *list* ``enum``:
-            # a scalar/string ``enum`` must stay in the definition so
-            # ``_coerce_input`` raises the clean shape ``ValueError`` instead of
-            # being silently exempted by the ``auto`` membership skip (which
-            # would otherwise let ``enum: 5`` resolve successfully).
-            coerce_input_def = input_def
-            if (
-                name == "integration"
-                and value == "auto"
-                and isinstance(input_def.get("enum"), list)
-            ):
-                coerce_input_def = {
-                    key: val
-                    for key, val in input_def.items()
-                    if key != "enum"
-                }
-            resolved[name] = self._coerce_input(name, value, coerce_input_def)
+            resolved[name] = self._coerce_input(name, value, input_def)
         return resolved
 
     def _merge_inputs(
@@ -1474,34 +1285,6 @@ class WorkflowEngine:
     ) -> dict[str, Any]:
         """Resolve updates over an existing input snapshot."""
         return self._resolve_inputs(definition, {**previous, **updates})
-
-    def _resolve_default(self, name: str, default: Any) -> Any:
-        """Resolve special default sentinels against project state.
-
-        For the ``integration`` input, ``"auto"`` resolves to the integration
-        recorded in ``.specify/integration.json`` so workflows dispatch to the
-        AI the project was actually initialized with, instead of a hardcoded
-        value baked into the workflow YAML.
-        """
-        if name == "integration" and default == "auto":
-            resolved = self._load_project_integration()
-            if resolved is not None:
-                return resolved
-        return default
-
-    def _load_project_integration(self) -> str | None:
-        """Read the default integration key from ``.specify/integration.json``.
-
-        Delegates parsing and schema validation to
-        :func:`try_read_integration_json` — the same low-level helper used by
-        the CLI — so the engine cannot drift from CLI behavior on the parse
-        path. Returns ``None`` when the file is missing, malformed, or
-        written by a newer CLI; callers fall back to the literal default.
-        """
-        state, error = try_read_integration_json(self.project_root)
-        if state is None or error is not None:
-            return None
-        return default_integration_key(state)
 
     @staticmethod
     def _coerce_input(

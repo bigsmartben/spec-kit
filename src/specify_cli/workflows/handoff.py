@@ -1,7 +1,6 @@
 """Harness execution protocol: step requests and recorded outcomes.
 
-A ``command`` or ``prompt`` step with no resolved integration does not
-dispatch. It pauses the run with a *step request* that a Harness executes with
+A ``command`` or ``prompt`` step pauses the run with a request that a Harness executes with
 its own capabilities, then reports back through ``workflow complete``. The
 request is stored in the paused step's result (``output.request``), so the
 run's checkpoint is the only source of truth for what is pending.
@@ -21,6 +20,11 @@ HANDOFF_KEY = "__handoff__"
 #: Step types that hand work to the Harness.
 HANDOFF_STEP_TYPES = frozenset({"command", "prompt"})
 
+REMOVED_DEFAULTS = frozenset({"integration", "model", "options", "reasoning_effort", "context_size"})
+REMOVED_STEP_FIELDS = REMOVED_DEFAULTS | {
+    "integration_args", "integration_options", "capture", "capture_max_bytes", "timeout",
+}
+
 OUTCOME_STATUSES = ("completed", "failed")
 
 #: Upper bound for an ``--output-file`` recorded into run state.
@@ -31,14 +35,11 @@ class HandoffError(ValueError):
     """A step outcome that cannot be applied to the run."""
 
 
-def uses_handoff(integration: Any) -> bool:
-    """Whether a step with this resolved integration hands off to the Harness.
-
-    ``None`` and ``""`` mean no integration was configured. ``"auto"`` is the
-    workflow sentinel for "the project's integration"; it survives input
-    resolution only when the project has none.
-    """
-    return integration is None or integration in ("", "auto")
+def unsupported_step_fields(config: dict[str, Any]) -> list[str]:
+    return [
+        f"'{field}' is not supported; command and prompt execution belongs to the Harness"
+        for field in sorted(REMOVED_STEP_FIELDS.intersection(config))
+    ]
 
 
 def skill_name(command: str) -> str:
@@ -70,8 +71,7 @@ def handoff_step(
             status=StepStatus.FAILED,
             output={**base_output, "dispatched": False},
             error=(
-                f"Step {step_id!r} has no integration and cannot hand off to the "
-                "Harness inside a fan-out template."
+                f"Step {step_id!r} cannot hand off to the Harness inside a fan-out template."
             ),
         )
 

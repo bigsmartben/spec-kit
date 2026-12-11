@@ -22,9 +22,8 @@ class GateStep(StepBase):
     """Interactive review gate.
 
     When running in an interactive terminal, prompts the user to choose
-    an option (e.g. approve / reject).  Falls back to ``PAUSED`` when
-    stdin is not a TTY (CI, piped input) so the run can be resumed
-    later with ``specify workflow resume``.
+    an option (e.g. approve / reject). JSON and non-terminal invocations
+    return ``PAUSED`` so the run can be resumed with a verdict.
 
     The user's choice is stored in ``output.choice``.  ``on_reject``
     controls abort / skip / retry behaviour.  ``verdict_input`` can name a
@@ -178,7 +177,7 @@ class GateStep(StepBase):
 
         if choice is None:
             # Non-interactive: pause for later resume (the file is not read here)
-            if not sys.stdin.isatty():
+            if not context.allow_gate_prompt or sys.stdin is None or not sys.stdin.isatty():
                 return StepResult(status=StepStatus.PAUSED, output=output)
 
             # Interactive: prompt the user. ``show_file`` contents are folded
@@ -259,7 +258,7 @@ class GateStep(StepBase):
                 # and ``WorkflowEngine.resume`` turn a propagated
                 # KeyboardInterrupt into ``RunStatus.PAUSED`` plus a
                 # ``workflow_interrupted`` log event, so the operator can pick
-                # the run back up with ``specify workflow resume``. Swallowing it here produced a
+                # the run back up with ``speckit workflow resume``. Swallowing it here produced a
                 # *decision* instead -- ``on_reject`` then fired, usually
                 # aborting the whole run -- which is the one outcome an
                 # interrupted reviewer did not choose. Re-raise so the gate

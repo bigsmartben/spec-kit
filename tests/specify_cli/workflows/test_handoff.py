@@ -17,7 +17,6 @@ from specify_cli.workflows.handoff import (
     handoff_step,
     pending_request,
     read_output_file,
-    uses_handoff,
 )
 
 CONTRACTS = Path(__file__).resolve().parents[3] / "contracts"
@@ -56,15 +55,6 @@ def _start(project_dir: Path, text: str = TWO_STEP) -> RunState:
 
 def _state_file(project_dir: Path, run_id: str) -> Path:
     return project_dir / ".specify" / "workflows" / "runs" / run_id / "state.json"
-
-
-class TestUsesHandoff:
-    @pytest.mark.parametrize("value", [None, "", "auto"])
-    def test_unresolved_integration_hands_off(self, value):
-        assert uses_handoff(value)
-
-    def test_named_integration_keeps_dispatch(self):
-        assert not uses_handoff("claude")
 
 
 class TestHandoffStep:

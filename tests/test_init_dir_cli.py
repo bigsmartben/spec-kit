@@ -1,4 +1,4 @@
-"""Tests for the SPECIFY_INIT_DIR override in the Python CLI (`specify`).
+"""Tests for the SPECIFY_INIT_DIR override in the Python CLI (`speckit`).
 
 PR #2892 taught the shell resolver (`get_repo_root` / `Get-RepoRoot`) to honor
 SPECIFY_INIT_DIR, so the core slash-command scripts can target a member project
@@ -55,7 +55,7 @@ def _workflow_yaml(wf_id):
 # ── chokepoint: _require_specify_project() via `workflow list` ───────────────
 # `workflow list` is the lightest subcommand routed through the chokepoint: it
 # resolves the project, then reads <project>/.specify/workflows/. An empty
-# project prints "No workflows installed"; a failed resolution prints the error
+# project prints "No local workflows"; a failed resolution prints the error
 # and exits non-zero.
 
 
@@ -70,7 +70,7 @@ def test_override_redirects_to_sibling_from_nonproject_cwd(tmp_path, monkeypatch
 
     result = runner.invoke(app, ["workflow", "list"])
     assert result.exit_code == 0, result.output
-    assert "No workflows installed" in result.output
+    assert "No local workflows" in result.output
 
 
 def test_override_relative_path_normalized_against_cwd(tmp_path, monkeypatch):
@@ -80,7 +80,7 @@ def test_override_relative_path_normalized_against_cwd(tmp_path, monkeypatch):
 
     result = runner.invoke(app, ["workflow", "list"])
     assert result.exit_code == 0, result.output
-    assert "No workflows installed" in result.output
+    assert "No local workflows" in result.output
     assert web.exists()
 
 
@@ -91,7 +91,7 @@ def test_override_trailing_slash_tolerated(tmp_path, monkeypatch):
 
     result = runner.invoke(app, ["workflow", "list"])
     assert result.exit_code == 0, result.output
-    assert "No workflows installed" in result.output
+    assert "No local workflows" in result.output
 
 
 def test_override_trusts_the_explicit_root_alias(tmp_path, monkeypatch):
@@ -153,7 +153,7 @@ def test_unset_override_uses_cwd(tmp_path, monkeypatch):
 
     result = runner.invoke(app, ["workflow", "list"])
     assert result.exit_code == 0, result.output
-    assert "No workflows installed" in result.output
+    assert "No local workflows" in result.output
 
 
 def test_empty_override_treated_as_unset(tmp_path, monkeypatch):
@@ -165,7 +165,7 @@ def test_empty_override_treated_as_unset(tmp_path, monkeypatch):
 
     result = runner.invoke(app, ["workflow", "list"])
     assert result.exit_code == 0, result.output
-    assert "No workflows installed" in result.output
+    assert "No local workflows" in result.output
 
 
 def test_override_nonexistent_errors_no_fallback(tmp_path, monkeypatch):
@@ -178,7 +178,7 @@ def test_override_nonexistent_errors_no_fallback(tmp_path, monkeypatch):
     result = runner.invoke(app, ["workflow", "list"])
     assert result.exit_code != 0
     assert "does not point to an existing directory" in result.output
-    assert "No workflows installed" not in result.output  # no fallback to cwd
+    assert "No local workflows" not in result.output  # no fallback to cwd
 
 
 
@@ -198,7 +198,7 @@ def test_override_without_specify_errors_no_fallback(tmp_path, monkeypatch):
     result = runner.invoke(app, ["workflow", "list"])
     assert result.exit_code != 0
     assert "not a Spec Kit project" in result.output
-    assert "No workflows installed" not in result.output
+    assert "No local workflows" not in result.output
 
 
 def test_override_file_path_errors_no_fallback(tmp_path, monkeypatch):

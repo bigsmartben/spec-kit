@@ -96,7 +96,6 @@ steps:
         assert any(r["run_id"] == rid for r in listing["runs"])
 
     def test_composed_gate_status_and_resume(self, project_dir):
-        from specify_cli.workflows.catalog import WorkflowRegistry
 
         child_dir = project_dir / ".specify" / "workflows" / "child"
         child_dir.mkdir(parents=True)
@@ -106,7 +105,6 @@ steps:
             "steps:\n  - {id: review, type: gate, message: Review, verdict_input: verdict}\n",
             encoding="utf-8",
         )
-        WorkflowRegistry(project_dir).add("child", {"enabled": True})
         root = self._write_wf(
             project_dir,
             "workflow: {id: parent, name: Parent}\n"
@@ -136,7 +134,6 @@ steps:
     ):
         from specify_cli.workflows import STEP_REGISTRY
         from specify_cli.workflows.base import StepBase
-        from specify_cli.workflows.catalog import WorkflowRegistry
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
 
         class Explode(StepBase):
@@ -153,7 +150,6 @@ steps:
             "steps:\n  - {id: work, type: explode}\n",
             encoding="utf-8",
         )
-        WorkflowRegistry(project_dir).add("child", {"enabled": True})
         engine = WorkflowEngine(project_dir)
         root = WorkflowDefinition({
             "workflow": {"id": "parent", "name": "Parent"},
@@ -181,7 +177,6 @@ steps:
     ):
         from specify_cli.workflows import STEP_REGISTRY
         from specify_cli.workflows.base import StepBase
-        from specify_cli.workflows.catalog import WorkflowRegistry
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
 
         class Explode(StepBase):
@@ -201,7 +196,6 @@ steps:
             "  - {id: work, type: explode}\n",
             encoding="utf-8",
         )
-        WorkflowRegistry(project_dir).add("child", {"enabled": True})
         engine = WorkflowEngine(project_dir)
         root = WorkflowDefinition({
             "workflow": {"id": "parent", "name": "Parent"},
@@ -234,7 +228,6 @@ steps:
         # A leaf step's record describes that same step, so re-entering a
         # pending gate must not discard its prompt; only call summaries reset.
         from specify_cli.workflows import STEP_REGISTRY
-        from specify_cli.workflows.catalog import WorkflowRegistry
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
 
         gate = {
@@ -254,7 +247,6 @@ steps:
                 }),
                 encoding="utf-8",
             )
-            WorkflowRegistry(project_dir).add("child", {"enabled": True})
             steps = [{
                 "id": "call", "type": "workflow", "workflow": "child",
                 "input": {"verdict": "{{ inputs.verdict }}"},
@@ -314,11 +306,9 @@ steps:
         Returns the run_id. The gate step pauses without any interactive
         input, giving a resumable run tied to an installed workflow ID.
         """
-        src = project_dir / "gated-src"
-        src.mkdir(exist_ok=True)
+        src = project_dir / ".specify" / "workflows" / "gated-wf"
+        src.mkdir(parents=True, exist_ok=True)
         (src / "workflow.yml").write_text(self._GATED_WORKFLOW_YAML, encoding="utf-8")
-        result = runner.invoke(app, ["workflow", "add", str(src), "--dev"])
-        assert result.exit_code == 0, result.output
 
         result = runner.invoke(app, ["workflow", "run", "gated-wf", "--json"])
         assert result.exit_code == 0, result.output
@@ -385,13 +375,14 @@ steps:
         `workflow run`/`workflow resume`. Before this fix both handlers used the
         stdout console, corrupting a consumer's json.loads(stdout)."""
         from specify_cli.workflows import _commands
+        from specify_cli.workflows.command_status import workflow_status
 
         (project_dir / ".specify" / "workflows").mkdir(parents=True, exist_ok=True)
         monkeypatch.setattr(
             _commands, "_require_specify_project", lambda: project_dir
         )
         with pytest.raises(typer.Exit) as exc:
-            _commands.workflow_status("does-not-exist", json_output=True)
+            workflow_status("does-not-exist", json_output=True)
         assert exc.value.exit_code == 1
         captured = capsys.readouterr()
         assert "Run not found" in captured.err
@@ -407,6 +398,7 @@ steps:
         regression there would silently corrupt the JSON stream and this suite
         wouldn't catch it."""
         from specify_cli.workflows import _commands
+        from specify_cli.workflows.command_status import workflow_status
         from specify_cli.workflows.engine import RunState
 
         (project_dir / ".specify" / "workflows").mkdir(parents=True, exist_ok=True)
@@ -420,7 +412,7 @@ steps:
         monkeypatch.setattr(RunState, "load", _raise_value_error)
 
         with pytest.raises(typer.Exit) as exc:
-            _commands.workflow_status("some-run", json_output=True)
+            workflow_status("some-run", json_output=True)
         assert exc.value.exit_code == 1
         captured = capsys.readouterr()
         assert "corrupt run state" in captured.err
@@ -457,6 +449,7 @@ steps:
         stdout JSON stream stays parseable -- mirroring the sibling
         FileNotFoundError/ValueError handlers."""
         from specify_cli.workflows import _commands
+        from specify_cli.workflows.command_status import workflow_status
         from specify_cli.workflows.engine import RunState
 
         (project_dir / ".specify" / "workflows").mkdir(parents=True, exist_ok=True)
@@ -470,7 +463,7 @@ steps:
         monkeypatch.setattr(RunState, "load", _raise_os_error)
 
         with pytest.raises(typer.Exit) as exc:
-            _commands.workflow_status("some-run", json_output=True)
+            workflow_status("some-run", json_output=True)
         assert exc.value.exit_code == 1
         captured = capsys.readouterr()
         assert "Permission denied" in captured.err

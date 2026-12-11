@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from .._assets import _locate_core_pack, _repo_root, get_speckit_version
+from ..file_helper import FileHelper, FileHelperError
 from .file_changes import atomic_write_bytes
 from .locks import ensure_safe_directory, exclusive_project_lock
 from .manifest import CoreManifest, _sha256, _validate_record_path
@@ -212,14 +213,12 @@ def _load_manifest(project_root: Path) -> CoreManifest | None:
 
 def read_core_state(project_root: Path) -> dict[str, Any] | None:
     """Return ``.specify/core.json`` as a dict, or None when absent."""
-    path = project_root / CORE_STATE_FILE
-    if path.is_symlink():
-        raise CoreInstallError(f"Refusing to read symlinked {CORE_STATE_FILE}")
-    if not path.is_file():
-        return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        with FileHelper(project_root) as files:
+            data = json.loads(files.read_text(CORE_STATE_FILE))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, FileHelperError) as exc:
         raise CoreInstallError(f"Cannot read {CORE_STATE_FILE}: {exc}") from exc
     if not isinstance(data, dict):
         raise CoreInstallError(f"{CORE_STATE_FILE} must contain a JSON object")

@@ -7,8 +7,10 @@ import stat
 from pathlib import Path
 from typing import Any, NoReturn
 
-from ._init_options import INIT_OPTIONS_FILE
+from .core.file_changes import after_file_change, before_file_change
 from .file_helper import FileHelper, FileHelperError
+
+INIT_OPTIONS_FILE = ".specify/init-options.json"
 
 
 class ProjectPolicyError(ValueError):
@@ -81,8 +83,6 @@ def save_project_options(project_root: Path, options: dict[str, Any]) -> None:
                 files.read_text(INIT_OPTIONS_FILE)
             except FileNotFoundError:
                 pass
-            from .integrations._file_changes import after_file_change, before_file_change
-
             destination = project_root / INIT_OPTIONS_FILE
             before_file_change(destination)
             files.mkdir(".specify", exist_ok=True)

@@ -284,18 +284,14 @@ class TestDependencyAuditWorkflow:
             for step in job["steps"]
             if step.get("uses", "").startswith("actions/setup-python@")
         }
-        repo_standard_refs = set()
-        for workflow_path in (
-            REPO_ROOT / ".github" / "workflows" / "test.yml",
-            REPO_ROOT / ".github" / "workflows" / "publish-pypi.yml",
-        ):
-            workflow_data = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
-            repo_standard_refs.update(
-                step["uses"]
-                for job in workflow_data["jobs"].values()
-                for step in job["steps"]
-                if step.get("uses", "").startswith("actions/setup-python@")
-            )
+        workflow_path = REPO_ROOT / ".github" / "workflows" / "test.yml"
+        workflow_data = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+        repo_standard_refs = {
+            step["uses"]
+            for job in workflow_data["jobs"].values()
+            for step in job["steps"]
+            if step.get("uses", "").startswith("actions/setup-python@")
+        }
 
         assert len(repo_standard_refs) == 1
         assert security_refs == repo_standard_refs

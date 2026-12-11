@@ -2,7 +2,7 @@
 
 Understand, choose, and apply Spec Kit practices to your project work.
 These guides cover development approaches, project contexts, complex features,
-and specification maintenance, plus authentication and developing Spec Kit itself.
+and specification maintenance, plus developing Spec Kit itself.
 
 | Goal | Guide |
 | --- | --- |
@@ -15,13 +15,10 @@ and specification maintenance, plus authentication and developing Spec Kit itsel
 | Decide how completed specifications should live | [Persist specifications](persisting-specs.md) |
 | Deliver a change to an existing feature | [Evolve specifications](evolving-specs.md) |
 | Adapt practices to your team's needs | [Adapt Spec Kit to your process](customization.md) |
-| Access private catalogs, downloads, and release checks | [Configure authentication](../reference/authentication.md) |
 | Contribute changes to Spec Kit itself | [Develop Spec Kit locally](local-development.md) |
 
 ## See also
 
 - [Installation](../installation.md)
 - [Spec-Driven Development quickstart](../quickstart.md)
-- [Bug fixing quickstart](../guides/bugfix.md)
-- [Idea assessment quickstart](../guides/assessment.md)
-- [Overview and shared CLI reference](../index.md#specify-cli)
+- [Workflow CLI reference](../workflows/cli.md)

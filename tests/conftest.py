@@ -5,13 +5,7 @@ import re
 import shutil
 import subprocess
 import sys
-from pathlib import Path
-
 import pytest
-import yaml
-
-from specify_cli.presets import PresetRegistry
-
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
@@ -69,87 +63,9 @@ requires_bash = pytest.mark.skipif(
 )
 
 
-def install_preset(
-    project_root: Path, pack_id: str, provides: dict, priority: int = 10
-) -> Path:
-    """Create a registered preset with a validated modern manifest."""
-    pack_dir = project_root / ".specify" / "presets" / pack_id
-    pack_dir.mkdir(parents=True)
-    templates: list[dict[str, str]] = []
-
-    def _default_file(kind: str, name: str) -> str:
-        if kind == "command":
-            return f"commands/{name}.md"
-        if kind == "script":
-            return f"scripts/{name}.sh"
-        return f"templates/{name}.md"
-
-    for entry in provides.get("templates", []):
-        if not isinstance(entry, dict):
-            continue
-        entry_type = entry.get("type", "template")
-        if not isinstance(entry_type, str) or entry_type not in (
-            "command",
-            "template",
-            "script",
-        ):
-            continue
-        name = entry.get("name")
-        if not isinstance(name, str):
-            continue
-        normalized = dict(entry)
-        normalized["type"] = entry_type
-        normalized.setdefault("file", _default_file(entry_type, name))
-        templates.append(normalized)
-
-    for kind_key, entry_type in (("commands", "command"), ("scripts", "script")):
-        for entry in provides.get(kind_key, []):
-            if not isinstance(entry, dict):
-                continue
-            name = entry.get("name")
-            if not isinstance(name, str):
-                continue
-            normalized = dict(entry)
-            normalized["type"] = entry_type
-            normalized.setdefault("file", _default_file(entry_type, name))
-            templates.append(normalized)
-
-    manifest = {
-        "schema_version": "1.0",
-        "preset": {
-            "id": pack_id,
-            "name": f"Test preset {pack_id}",
-            "version": "1.0.0",
-            "description": f"Test preset {pack_id}",
-        },
-        "requires": {"speckit_version": ">=1.0.0"},
-        "provides": {"templates": templates},
-    }
-    (pack_dir / "preset.yml").write_text(yaml.safe_dump(manifest), encoding="utf-8")
-    PresetRegistry(project_root / ".specify" / "presets").add(
-        pack_id, {"priority": priority, "version": "1.0.0"}
-    )
-    return pack_dir
-
-
 def strip_ansi(text: str) -> str:
     """Remove ANSI escape codes from Rich-formatted CLI output."""
     return _ANSI_ESCAPE_RE.sub("", text)
-
-
-# ---------------------------------------------------------------------------
-# Auth config isolation — prevents tests from reading ~/.specify/auth.json
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture(autouse=True)
-def _isolate_auth_config(monkeypatch):
-    """Ensure no test reads the real ~/.specify/auth.json."""
-    from specify_cli.authentication import http as _auth_http
-    monkeypatch.setattr(_auth_http, "_config_override", [])
-    # Also clear the per-process cache so tests that unset _config_override
-    # won't see a previously cached real-file result.
-    monkeypatch.setattr(_auth_http, "_config_cache", None)
 
 
 @pytest.fixture(autouse=True)
@@ -164,77 +80,3 @@ def _strip_specify_env(monkeypatch):
     that wants an override sets it explicitly via monkeypatch afterwards."""
     for key in [k for k in os.environ if k.startswith("SPECIFY_")]:
         monkeypatch.delenv(key, raising=False)
-    for key in list(os.environ):
-        if key.startswith("SPECKIT_INTEGRATION_") and (
-            key.endswith("_EXTRA_ARGS") or key.endswith("_EXECUTABLE")
-        ):
-            monkeypatch.delenv(key, raising=False)
-
-
-@pytest.fixture
-def clean_environ(monkeypatch):
-    """Strip any real GH_TOKEN / GITHUB_TOKEN from the test environment."""
-    monkeypatch.delenv("GH_TOKEN", raising=False)
-    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-
-
-def _fake_self_upgrade_argv0(monkeypatch, tmp_path, env_name, path_parts):
-    """Create a fake executable under tmp_path and point sys.argv[0] at it."""
-    monkeypatch.setenv(env_name, str(tmp_path))
-    fake_dir = tmp_path.joinpath(*path_parts)
-    fake_dir.mkdir(parents=True)
-    fake_specify = fake_dir / ("specify.exe" if os.name == "nt" else "specify")
-    fake_specify.write_text("#!/usr/bin/env python\n")
-    fake_specify.chmod(0o755)
-    monkeypatch.setattr("sys.argv", [str(fake_specify)])
-    return fake_specify
-
-
-@pytest.fixture
-def uv_tool_argv0(monkeypatch, tmp_path):
-    """Point sys.argv[0] at a simulated `uv tool` install path under tmp HOME."""
-    if os.name == "nt":
-        return _fake_self_upgrade_argv0(
-            monkeypatch, tmp_path, "LOCALAPPDATA", ("uv", "tools", "specify-cli", "bin")
-        )
-    return _fake_self_upgrade_argv0(
-        monkeypatch,
-        tmp_path,
-        "HOME",
-        (".local", "share", "uv", "tools", "specify-cli", "bin"),
-    )
-
-
-@pytest.fixture
-def pipx_argv0(monkeypatch, tmp_path):
-    """Point sys.argv[0] at a simulated pipx install path under tmp HOME."""
-    if os.name == "nt":
-        return _fake_self_upgrade_argv0(
-            monkeypatch, tmp_path, "LOCALAPPDATA", ("pipx", "venvs", "specify-cli", "bin")
-        )
-    return _fake_self_upgrade_argv0(
-        monkeypatch, tmp_path, "HOME", (".local", "pipx", "venvs", "specify-cli", "bin")
-    )
-
-
-@pytest.fixture
-def uvx_ephemeral_argv0(monkeypatch, tmp_path):
-    """Point sys.argv[0] at a simulated uvx ephemeral-cache path under tmp HOME."""
-    if os.name == "nt":
-        return _fake_self_upgrade_argv0(
-            monkeypatch,
-            tmp_path,
-            "LOCALAPPDATA",
-            ("uv", "cache", "archive-v0", "abc123", "bin"),
-        )
-    return _fake_self_upgrade_argv0(
-        monkeypatch, tmp_path, "HOME", (".cache", "uv", "archive-v0", "abc123", "bin")
-    )
-
-
-@pytest.fixture
-def unsupported_argv0(monkeypatch, tmp_path):
-    """Point sys.argv[0] at a path that does not match any installer prefix."""
-    return _fake_self_upgrade_argv0(
-        monkeypatch, tmp_path, "HOME", ("random", "location", "bin")
-    )

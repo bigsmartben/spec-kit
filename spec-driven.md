@@ -61,7 +61,7 @@ Specify creates and validates three artifacts together:
 
 Every UAT begins as `PENDING`. Specify does not execute the scenario, claim a
 result, or supply implementation evidence. Clarification is part of this stage:
-when an important behavior is ambiguous, `/speckit.clarify` resolves it and
+when an important behavior is ambiguous, `speckit-clarify` resolves it and
 keeps all three artifacts aligned.
 
 ### Task: Package the contract without designing the implementation
@@ -192,7 +192,7 @@ not assumed by Task.
 
 ## Streamlining SDD with Commands
 
-### `/speckit.specify`
+### `speckit-specify`
 
 Specify turns a natural-language feature request into the frozen contract:
 
@@ -203,7 +203,7 @@ Specify turns a natural-language feature request into the frozen contract:
 4. Writes `quickstart.md` with complete, pending UAT cases.
 5. Validates that requirements, prototype anchors, and UAT references agree.
 
-### `/speckit.tasks`
+### `speckit-tasks`
 
 Task consumes only the three Specify artifacts and the constitution:
 
@@ -213,7 +213,7 @@ Task consumes only the three Specify artifacts and the constitution:
 4. Proves complete FR/SC/prototype/UAT coverage.
 5. Blocks inconsistent or incomplete contracts back to Specify.
 
-### `/speckit.implement`
+### `speckit-implement`
 
 Implement turns the accepted work packages into code and evidence:
 
@@ -230,13 +230,13 @@ sequence. They do not transfer ownership away from Specify, Task, or Implement.
 
 ```text
 # Step 1: Freeze the product contract
-/speckit.specify Real-time chat with message history and visible user presence
+speckit-specify Real-time chat with message history and visible user presence
 
 # Step 2: Generate requirement-level, technology-neutral work packages
-/speckit.tasks
+speckit-tasks
 
 # Step 3: Choose the implementation and execute the mapped UAT scenarios
-/speckit.implement
+speckit-implement
 ```
 
 Specify creates the following contract:

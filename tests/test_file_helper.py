@@ -2555,7 +2555,7 @@ def test_windows_readonly_helper_supports_traverse_only_ancestor(root, consumer)
     (project / "victim").write_text("keep")
     (project / ".specify").mkdir()
     (project / ".specify/init-options.json").write_text("{}")
-    (project / ".specify/integration.json").write_text('{"integration": "claude"}')
+    (project / ".specify/core.json").write_text('{"script": "ps"}', encoding="utf-8")
     user = subprocess.check_output(["whoami"], text=True).strip()
     subprocess.run(
         ["icacls", str(ancestor), "/deny", f"{user}:(RD)"],
@@ -2569,9 +2569,8 @@ def test_windows_readonly_helper_supports_traverse_only_ancestor(root, consumer)
                 from specify_cli._file_policy import read_project_options
                 assert read_project_options(project) == {}
             else:
-                from specify_cli.integration_state import try_read_integration_json
-                state, error = try_read_integration_json(project)
-                assert error is None and state is not None and state["integration"] == "claude"
+                from specify_cli.core.install import read_core_state
+                assert read_core_state(project) == {"script": "ps"}
             with pytest.raises(PermissionError):
                 files.delete("victim")
             assert files.read_text("victim") == "keep"

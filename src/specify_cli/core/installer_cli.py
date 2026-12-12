@@ -18,7 +18,9 @@ from pathlib import Path
 import typer
 
 from .._assets import _locate_core_pack, _repo_root
-from .file_changes import atomic_write_bytes
+from .._file_policy import prepare_init_root
+from ..file_helper import FileHelper, FileHelperError
+from .render import read_template_text
 from .source import SourceResolutionError, resolve_pinned_source
 
 SKILL_NAME = "speckit-init"
@@ -53,8 +55,9 @@ def skill_template_path() -> Path:
 def render_init_skill(source: str, template: Path | None = None) -> str:
     path = template or skill_template_path()
     try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+        with FileHelper(path.parent) as files:
+            text = read_template_text(files, path.name)
+    except (OSError, FileHelperError) as exc:
         raise InstallerError(f"speckit-init Skill source not found: {path}") from exc
     if PLACEHOLDER not in text:
         raise InstallerError(f"speckit-init Skill source has no {PLACEHOLDER} placeholder")
@@ -64,22 +67,21 @@ def render_init_skill(source: str, template: Path | None = None) -> str:
 def install_init_skill(dest: Path, source: str) -> InstallerResult:
     """Write ``<dest>/speckit-init/SKILL.md`` for *source*."""
     content = render_init_skill(source).encode("utf-8")
-    skill_dir = dest / SKILL_NAME
-    target = skill_dir / "SKILL.md"
-    for path in (dest, skill_dir, target):
-        if path.is_symlink():
-            raise InstallerError(f"Refusing to write through symlink: {path}")
-    if target.exists() and not target.is_file():
-        raise InstallerError(f"Not a regular file: {target}")
+    target = dest / SKILL_NAME / "SKILL.md"
+    destination = target.absolute()
     try:
-        skill_dir.mkdir(parents=True, exist_ok=True)
-        updated = target.is_file()
-        if updated and target.read_bytes() == content:
-            return InstallerResult(target, source, updated=False)
-        atomic_write_bytes(target, content, 0o644)
-    except OSError as exc:
+        with FileHelper(prepare_init_root(dest.absolute().parent)) as files:
+            try:
+                previous = files.read_bytes(destination)
+            except FileNotFoundError:
+                previous = None
+            if previous == content:
+                return InstallerResult(target, source, updated=False)
+            files.mkdir(destination.parent, parents=True, exist_ok=True)
+            files.write_bytes(destination, content, respect_umask=True)
+    except (OSError, FileHelperError) as exc:
         raise InstallerError(f"Cannot write {target}: {exc}") from exc
-    return InstallerResult(target, source, updated=updated)
+    return InstallerResult(target, source, updated=previous is not None)
 
 
 app = typer.Typer(add_completion=False)

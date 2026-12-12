@@ -126,21 +126,34 @@ class TestBuildOutcome:
 class TestReadOutputFile:
     def test_reads_utf8(self, tmp_path):
         path = tmp_path / "out.txt"
-        path.write_text("résumé", encoding="utf-8")
-        assert read_output_file(path) == "résumé"
+        path.write_bytes("résumé\r\nok".encode("utf-8"))
+        assert read_output_file(path) == "résumé\nok"
 
     def test_missing_file(self, tmp_path):
         with pytest.raises(HandoffError, match="not found"):
             read_output_file(tmp_path / "nope.txt")
 
-    def test_oversized_file(self, tmp_path, monkeypatch):
+    def test_enforces_byte_limit(self, tmp_path, monkeypatch):
         from specify_cli.workflows import handoff
 
         monkeypatch.setattr(handoff, "MAX_OUTPUT_BYTES", 3)
         path = tmp_path / "out.txt"
-        path.write_text("four", encoding="utf-8")
+        path.write_bytes(b"abc")
+        assert read_output_file(path) == "abc"
+        path.write_text("éé", encoding="utf-8")
         with pytest.raises(HandoffError, match="limit"):
             read_output_file(path)
+
+    def test_does_not_follow_output_symlink(self, tmp_path):
+        target = tmp_path / "target.txt"
+        target.write_text("target", encoding="utf-8")
+        link = tmp_path / "link.txt"
+        try:
+            link.symlink_to(target)
+        except (OSError, NotImplementedError):
+            pytest.skip("symlinks unavailable")
+        with pytest.raises(HandoffError, match="symlink"):
+            read_output_file(link)
 
     def test_non_utf8(self, tmp_path):
         path = tmp_path / "out.txt"

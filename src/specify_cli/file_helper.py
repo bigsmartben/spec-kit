@@ -3,16 +3,18 @@
 import codecs
 import errno
 import os
+import secrets
 import stat
 import sys
 import tempfile
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from copy import copy
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath, PureWindowsPath
-from typing import TypeVar
+from typing import BinaryIO, TypeVar
 from weakref import finalize
 
 from specify_cli._file_handles import (
@@ -246,6 +248,11 @@ class FileHelper:
         """Release retained root handles; closing more than once is harmless."""
         self._root_cleanup()
 
+    @property
+    def canonical_root(self) -> Path:
+        """Return the resolved spelling of the trusted root."""
+        return self._canonical_root
+
     def _require_open(self) -> None:
         if not self._root_cleanup.alive:
             raise FileHelperError("FileHelper is closed")
@@ -392,6 +399,10 @@ class FileHelper:
         self._require_directory(directory)
         return True
 
+    def stat(self, path: Path | str) -> os.stat_result:
+        """Read metadata after applying the normal containment and link policy."""
+        return self._path(path).stat()
+
     def mkdir(
         self, path: Path | str, *, parents: bool = False, exist_ok: bool = False
     ) -> None:
@@ -477,7 +488,9 @@ class FileHelper:
         else:
             cleanup()
 
-    def read_bytes(self, path: Path | str) -> bytes:
+    @contextmanager
+    def open_read(self, path: Path | str) -> Iterator[BinaryIO]:
+        """Keep the validated regular-file descriptor open for binary reads."""
         destination = self._path(path)
         self._require_file(destination)
         with ExitStack() as stack:
@@ -508,7 +521,11 @@ class FileHelper:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise UnsupportedPathError(f"Expected a regular file: {destination}")
             with os.fdopen(fd, "rb", closefd=False) as stream:
-                return stream.read()
+                yield stream
+
+    def read_bytes(self, path: Path | str) -> bytes:
+        with self.open_read(path) as stream:
+            return stream.read()
 
     def read_text(self, path: Path | str, *, encoding: str = "utf-8") -> str:
         return self.read_bytes(path).decode(encoding)
@@ -582,17 +599,26 @@ class FileHelper:
     ) -> None:
         self.create_bytes(path, content.encode(encoding), mode=mode)
 
-    def write_bytes(self, path: Path | str, content: bytes, *, mode: int = 0o644) -> None:
+    def write_bytes(
+        self, path: Path | str, content: bytes, *, mode: int = 0o644,
+        respect_umask: bool = False,
+    ) -> None:
         """Atomically create/replace a file, preserving any allowed leaf link."""
         destination = self._path(path, allow_missing=True)
         if destination.exists():
             self._require_file(destination)
-        fd, temporary = tempfile.mkstemp(prefix=f".{destination.name}.", dir=destination.parent)
-        temporary_path = Path(temporary)
+        if respect_umask:
+            temporary_path = destination.with_name(f".{secrets.token_hex(16)}.tmp")
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+            fd = os.open(temporary_path, flags | getattr(os, "O_NOFOLLOW", 0), mode)
+        else:
+            fd, temporary = tempfile.mkstemp(prefix=f".{destination.name}.", dir=destination.parent)
+            temporary_path = Path(temporary)
         try:
             with os.fdopen(fd, "wb") as stream:
                 stream.write(content)
-            temporary_path.chmod(mode)
+            if not respect_umask:
+                temporary_path.chmod(mode)
             if self._path(path, allow_missing=True) != destination:
                 raise FileHelperError(f"Destination changed during write: {path}")
             os.replace(temporary_path, destination)
@@ -603,6 +629,42 @@ class FileHelper:
         self, path: Path | str, content: str, *, encoding: str = "utf-8", mode: int = 0o644
     ) -> None:
         self.write_bytes(path, content.encode(encoding), mode=mode)
+
+    @contextmanager
+    def exclusive_lock(self, path: Path | str) -> Iterator[None]:
+        """Hold an exclusive OS lock on a persistent in-root file."""
+        destination = self._path(path, allow_missing=True)
+        with ExitStack() as stack:
+            parent = stack.enter_context(self._creation_directory(destination.parent))
+            if isinstance(parent, Path):
+                import msvcrt
+
+                try:
+                    self.create_bytes(path, b"\0", mode=0o600)
+                except FileExistsError:
+                    pass
+                fd = stack.enter_context(_windows_overwrite_fd(destination, create=False))
+                if os.fstat(fd).st_size == 0:
+                    os.write(fd, b"\0")
+                while True:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    try:
+                        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                        break
+                    except OSError as exc:
+                        if exc.errno not in (errno.EACCES, errno.EDEADLK):
+                            raise
+                        time.sleep(0.05)
+            else:
+                import fcntl
+
+                flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+                fd = os.open(destination.name, flags, 0o600, dir_fd=parent)
+                stack.callback(os.close, fd)
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise UnsupportedPathError(f"Expected a regular lock file: {destination}")
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
 
     def overwrite_text(
         self, path: Path | str, content: str, *, encoding: str = "utf-8"
@@ -867,7 +929,9 @@ class FileHelper:
                 else:
                     os.unlink(selected.path.name, dir_fd=selected_parent)
 
-    def delete(self, path: Path | str, *, recursive: bool = False) -> None:
+    def delete(
+        self, path: Path | str, *, recursive: bool = False, directory: bool | None = None,
+    ) -> None:
         """Delete an entry; recursive deletion never follows descendant links."""
         with self._deletion_root() as root:
             destination = self._path(path, follow_leaf=False, root_handle=root)
@@ -875,4 +939,8 @@ class FileHelper:
                 raise FileHelperError(f"Refusing to delete the established root: {self.root}")
             with self._deletion_directory(destination.parent, root=root) as parent:
                 plan = self._deletion_plan(destination, recursive=recursive, parent=parent)
+                if directory is True and not plan.directory:
+                    raise NotADirectoryError(destination)
+                if directory is False and plan.directory:
+                    raise IsADirectoryError(destination)
                 self._delete_plan(plan, parent=parent)

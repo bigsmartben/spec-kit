@@ -10,6 +10,7 @@ import pytest
 
 from specify_cli.core.install import (
     CORE_STATE_FILE,
+    LOCK_FILE,
     CoreInstallError,
     core_install,
     core_status,
@@ -144,6 +145,24 @@ def test_switching_script_variant_removes_stale_unmodified_files(tmp_path: Path)
     assert ".specify/scripts/bash/common.sh" not in core_status(tmp_path).modified
 
 
+def test_forced_refresh_does_not_follow_a_replaced_stale_directory(tmp_path: Path) -> None:
+    if not _can_symlink(tmp_path):
+        pytest.skip("symlinks unavailable")
+    project = tmp_path / "project"
+    project.mkdir()
+    _install(project, "sh")
+    scripts = project / ".specify" / "scripts" / "bash"
+    outside = tmp_path / "outside"
+    scripts.rename(outside)
+    scripts.symlink_to(outside, target_is_directory=True)
+
+    assert ".specify/scripts/bash/common.sh" in core_status(project).modified
+    result = _install(project, "ps", force=True)
+
+    assert ".specify/scripts/bash/common.sh" in result.stale_preserved
+    assert (outside / "common.sh").is_file()
+
+
 def test_status_reports_missing_and_uninstalled(tmp_path: Path) -> None:
     assert not core_status(tmp_path).installed
 
@@ -173,6 +192,7 @@ def test_uninstall_keeps_memory_runs_and_modified_files(tmp_path: Path) -> None:
     assert run_state.exists()
     assert not (tmp_path / ".specify" / "templates").exists()
     assert not (tmp_path / ".specify" / "core.manifest.json").exists()
+    assert (tmp_path / LOCK_FILE).is_file()
     assert not core_status(tmp_path).installed
 
 

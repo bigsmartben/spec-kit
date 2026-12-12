@@ -618,6 +618,13 @@ CORE_MANIFEST_KEY = "core"
 class CoreManifest(IntegrationManifest):
     """Hash-tracked manifest of Core-managed files at ``.specify/core.manifest.json``."""
 
+    def record_installed_file(self, relative: str, digest: str, *, written: bool) -> None:
+        """Track a file already validated and read or written by the project FileHelper."""
+        self._files[relative] = digest
+        if written:
+            self._ownership_modes[relative] = "whole"
+        self._recovered_files.discard(relative)
+
     def _manifest_path_for(self, root: Path) -> Path:
         return root / ".specify" / "core.manifest.json"
 

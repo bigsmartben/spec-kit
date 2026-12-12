@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -77,3 +79,13 @@ def test_never_touches_current_project(tmp_path: Path, monkeypatch: pytest.Monke
 
     assert result.exit_code == 0, result.output
     assert list(project.iterdir()) == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX mode and umask semantics")
+def test_global_skill_install_respects_umask(tmp_path: Path) -> None:
+    previous = os.umask(0o077)
+    try:
+        install = installer_cli.install_init_skill(tmp_path, SOURCE)
+    finally:
+        os.umask(previous)
+    assert stat.S_IMODE(install.path.stat().st_mode) == 0o600

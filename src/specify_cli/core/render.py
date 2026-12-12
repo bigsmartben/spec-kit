@@ -11,12 +11,15 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from ..file_helper import FileHelper
 
 SCRIPT_TYPES = ("sh", "ps", "py")
 SKILL_COMPATIBILITY = "Requires spec-kit project structure with .specify/ directory"
@@ -199,13 +202,26 @@ def render_skill(
     python_interpreter: str | None = None,
 ) -> RenderedSkill:
     """Render one command template into a neutral Skill."""
+    with FileHelper(template.parent) as files:
+        return _render_skill(files, template.name, script_type, version, python_interpreter)
+
+
+def read_template_text(files: FileHelper, path: Path | str) -> str:
+    """Read a UTF-8 template and normalize source line endings."""
+    return files.read_text(path).replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _render_skill(
+    files: FileHelper, filename: str, script_type: str,
+    version: str | None, python_interpreter: str | None,
+) -> RenderedSkill:
     if script_type not in SCRIPT_TYPES:
         raise ValueError(
             f"Unknown script type {script_type!r}; expected one of {', '.join(SCRIPT_TYPES)}"
         )
-    raw = template.read_text(encoding="utf-8")
+    raw = read_template_text(files, filename)
     frontmatter, body = split_frontmatter(raw)
-    command = template.stem
+    command = Path(filename).stem
     name = skill_name(command)
     script_command = _script_invocation(
         frontmatter,
@@ -220,7 +236,7 @@ def render_skill(
     if not description:
         description = f"Spec Kit: {command} workflow"
     header = render_frontmatter(
-        name, description, f"templates/commands/{template.name}", version
+        name, description, f"templates/commands/{filename}", version
     )
     return RenderedSkill(name=name, content=f"---\n{header}\n---\n{rendered_body}")
 
@@ -233,13 +249,9 @@ def render_skills(
     python_interpreter: str | None = None,
 ) -> list[RenderedSkill]:
     """Render every ``*.md`` command template in *commands_dir*, sorted by name."""
-    return [
-        render_skill(
-            path,
-            script_type,
-            version=version,
-            python_interpreter=python_interpreter,
-        )
-        for path in sorted(commands_dir.glob("*.md"))
-        if path.is_file()
-    ]
+    with FileHelper(commands_dir) as files:
+        return [
+            _render_skill(files, path.name, script_type, version, python_interpreter)
+            for path in files.iterdir(".", select=lambda name: Path(name).match("*.md"))
+            if stat.S_ISREG(files.stat(path).st_mode)
+        ]

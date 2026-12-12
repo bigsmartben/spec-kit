@@ -159,6 +159,8 @@ descriptor-relative or change their documented concurrency limitations.
   policy. A missing path returns false; regular and special files raise
   `NotADirectoryError`. Denied links and unsupported reparse points retain
   their policy errors rather than appearing absent.
+- `stat(path)` checks containment and link policy before reading entry
+  metadata. Like other pathname-based preflights, it is not a snapshot.
 - `iterdir(path, select=None)` enumerates the selected directory's immediate
   entries in deterministic name order. The optional caller-supplied predicate
   receives each bare name before its entry is inspected. Only included entries
@@ -178,7 +180,9 @@ descriptor-relative or change their documented concurrency limitations.
   not a path. If both the body and cleanup fail, the body exception propagates
   with cleanup details attached as a note. The yielded path uses the same
   spelling rule as `iterdir`; cleanup uses the resolved staging location.
-- `read_bytes(path)` / `read_text(path, encoding="utf-8")` read regular files.
+- `open_read(path)` keeps the validated binary read handle open for streaming
+  or bounded reads. `read_bytes(path)` / `read_text(path, encoding="utf-8")`
+  use the same validated handle.
 - `create_bytes(path, content, mode=0o644)` / `create_text(...)` exclusively
   create files with existing parents. A no-follow `lstat` preflight rejects
   existing leaves, including dangling links, before opening the destination.
@@ -205,7 +209,11 @@ descriptor-relative or change their documented concurrency limitations.
   create or update files with existing parents. Text variants also accept
   `encoding="utf-8"`. Replacement files use the supplied mode; metadata and
   hard-link identity are not preserved. Atomic means same-directory
-  `os.replace`, not crash durability.
+  `os.replace`, not crash durability. `write_bytes(..., respect_umask=True)`
+  creates the temporary file with a mode narrowed by the process umask.
+- `exclusive_lock(path)` acquires an OS lock on a regular in-root file with
+  existing parents. Keep the lock file after use so concurrent operations
+  always lock the same entry. Core install and uninstall share this lock.
 - `overwrite_text(path, content, encoding="utf-8")` is a **non-atomic** text
   upsert with existing parents, used for configuration compatibility. It uses
   the same accessed-path/link/containment checks as other operations, follows
@@ -242,6 +250,8 @@ descriptor-relative or change their documented concurrency limitations.
   bit creates a read-only file, matching native text creation, without changing
   the attributes of an existing file.
 - `delete(path, recursive=False)` unlinks files/links or removes directories.
+  Pass `directory=True` to require a directory or `directory=False` to reject
+  directories. The default accepts either.
   Nonrecursive directory deletion requires an empty directory. The established
   root cannot be deleted. Recursive enumeration and each removal use anchored
   directories. Each deletion borrows the root handle retained at construction,

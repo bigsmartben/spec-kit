@@ -17,7 +17,8 @@ Every command below runs through `uvx --from <pinned-source> speckit`, where
 `next` reports `request`, `gate`, `resume`, `done`, or `none`. For a
 command request, invoke the named `skill` with `args`; for a prompt request,
 work from `prompt`. Return the exact `request_id`. Optionally attach a UTF-8
-`--output-file` and repeat `--evidence <path>` to record evidence paths. A
+`--output-file` and repeat `--evidence <path>` to record evidence paths. The
+output file must be a regular UTF-8 file (not a symlink) of at most 1 MiB. A
 failed request uses `--status failed` and may include `--error <message>`.
 Stale or duplicate request IDs are rejected without advancing the run.
 

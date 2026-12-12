@@ -9,9 +9,11 @@ run's checkpoint is the only source of truth for what is pending.
 from __future__ import annotations
 
 import uuid
+from io import StringIO
 from pathlib import Path
 from typing import Any
 
+from ..file_helper import FileHelper, FileHelperError
 from .base import StepContext, StepResult, StepStatus
 
 #: Private config key the executor uses to hand a step its handoff state.
@@ -222,18 +224,18 @@ def build_outcome(
 def read_output_file(path: Path) -> str:
     """Read a Harness output file as UTF-8 text within the size limit."""
     try:
-        if not path.is_file():
-            raise HandoffError(f"Output file not found: {path}")
-        size = path.stat().st_size
-        if size > MAX_OUTPUT_BYTES:
+        with FileHelper(path.parent) as files, files.open_read(path.name) as stream:
+            payload = stream.read(MAX_OUTPUT_BYTES + 1)
+        if len(payload) > MAX_OUTPUT_BYTES:
             raise HandoffError(
-                f"Output file {path} is {size} bytes; the limit is "
-                f"{MAX_OUTPUT_BYTES} bytes."
+                f"Output file {path} exceeds the limit of {MAX_OUTPUT_BYTES} bytes."
             )
-        return path.read_text(encoding="utf-8")
+        return StringIO(payload.decode("utf-8"), newline=None).read()
+    except FileNotFoundError as exc:
+        raise HandoffError(f"Output file not found: {path}") from exc
     except UnicodeDecodeError as exc:
         raise HandoffError(f"Output file {path} is not UTF-8 text.") from exc
-    except OSError as exc:
+    except (OSError, FileHelperError) as exc:
         raise HandoffError(f"Cannot read output file {path}: {exc}") from exc
 
 

@@ -10,6 +10,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 from types import SimpleNamespace
 import weakref
 
@@ -48,6 +49,27 @@ def link(root):
         return path
 
     return create
+
+
+def test_exclusive_lock_blocks_a_second_open_until_release(root):
+    waiting = threading.Event()
+    acquired = threading.Event()
+
+    def acquire():
+        with FileHelper(root) as contender:
+            waiting.set()
+            with contender.exclusive_lock("core.lock"):
+                acquired.set()
+
+    with FileHelper(root) as files, files.exclusive_lock("core.lock"):
+        worker = threading.Thread(target=acquire, daemon=True)
+        worker.start()
+        assert waiting.wait(5)
+        assert not acquired.wait(0.2)
+
+    worker.join(5)
+    assert acquired.is_set()
+    assert not worker.is_alive()
 
 
 @pytest.fixture

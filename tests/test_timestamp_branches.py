@@ -645,7 +645,6 @@ class TestAllowExistingBranchPowerShell:
         assert json.loads(result.stdout)["BRANCH_NAME"] == "004-pre-exist"
         assert (feature_dir / "spec.md").is_file()
 
-    @pytest.mark.skipif(not _has_pwsh(), reason="pwsh not installed")
     @pytest.mark.skipif(
         os.name != "nt" or shutil.which("powershell.exe") is None,
         reason="Windows PowerShell not installed",

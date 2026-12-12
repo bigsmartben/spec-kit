@@ -1,9 +1,11 @@
 # Install Spec Kit Core
 
 Use a Harness that can expose project Skills and run shell commands, plus
-Git and [uv](https://docs.astral.sh/uv/). Choose a tested SHA or tag from
-`bigsmartben/spec-kit` in the command below. The unqualified PyPI package
-belongs to a different repository.
+Git and [uv](https://docs.astral.sh/uv/). See the
+[supported operating systems](../SUPPORT.md#operating-system-support) and use
+PowerShell 7 (`pwsh`) if you select the PowerShell script variant. Choose a
+tested SHA or tag from `bigsmartben/spec-kit` in the command below. The
+unqualified PyPI package belongs to a different repository.
 
 ```bash
 uvx --from 'git+https://github.com/bigsmartben/spec-kit@<commit-or-tag>' speckit-install

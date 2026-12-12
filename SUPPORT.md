@@ -13,6 +13,17 @@ Please search existing [issues](https://github.com/github/spec-kit/issues) and [
 
 **Spec Kit** is under active development and maintained by GitHub staff and the community. We will do our best to respond to support, feature requests, and community questions as time permits.
 
+## Operating system support
+
+This fork targets Windows 10, Windows 11, and the two most recent generally
+available major releases of macOS. Use PowerShell 7 (`pwsh`) if you choose the
+PowerShell script variant. Windows PowerShell 5.1 and other operating systems
+are outside the user-facing support scope.
+
+The CI matrix below describes automated coverage, not the support scope.
+GitHub-hosted Windows runners use Windows Server, so passing CI does not by
+itself verify Windows 10 or 11. Linux checks do not imply Linux support.
+
 ## Python version support
 
 Python compatibility, CI coverage, and regression fixes are maintained on a

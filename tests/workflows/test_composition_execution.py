@@ -24,16 +24,12 @@ def definition(name, steps, **fields):
     )
 
 
-def install(root, child, enabled=True):
-    from specify_cli.workflows.catalog import WorkflowRegistry
-
+def install(root, child):
     directory = root / ".specify" / "workflows" / child.id
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "workflow.yml").write_text(
         yaml.safe_dump(child.data), encoding="utf-8"
     )
-    registry = WorkflowRegistry(root)
-    registry.add(child.id, {"version": "1.0.0", "enabled": enabled})
     return directory
 
 
@@ -114,7 +110,12 @@ def test_called_workflow_dir_resolves_definition_symlink(tmp_path, monkeypatch, 
     resolved_dir = tmp_path / "resolved-child"
     resolved_dir.mkdir()
     symlink_dir = tmp_path / "linked-child"
-    symlink_dir.symlink_to(resolved_dir, target_is_directory=True)
+    try:
+        symlink_dir.symlink_to(resolved_dir, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        pytest.skip(f"Symlink privilege unavailable: {exc}")
     child = definition(
         "child",
         [{"id": "path", "type": "probe", "value": "{{ context.workflow_dir }}"}],
@@ -1984,14 +1985,14 @@ def test_fan_out_failure_events_use_qualified_item_ids(
     assert failures[0]["event"] == expected_event
 
 
-@pytest.mark.parametrize("mode", ["unknown", "disabled", "mismatch", "cycle"])
+@pytest.mark.parametrize("mode", ["unknown", "mismatch", "cycle"])
 def test_resolution_failures_are_call_failures(tmp_path, probe, mode):
     if mode != "unknown":
         child = definition(
             "child",
             [call("parent") if mode == "cycle" else {"id": "work", "type": "probe"}],
         )
-        directory = install(tmp_path, child, enabled=mode != "disabled")
+        directory = install(tmp_path, child)
         if mode == "mismatch":
             child.data["workflow"]["id"] = "other"
             (directory / "workflow.yml").write_text(yaml.safe_dump(child.data))
@@ -2014,14 +2015,14 @@ def test_resolution_failures_are_call_failures(tmp_path, probe, mode):
 def test_only_resolver_contract_errors_are_call_failures(
     tmp_path, monkeypatch, probe, error, handled
 ):
-    from specify_cli.workflows.overlay.resolver import WorkflowResolver
+    from specify_cli.workflows import engine as engine_module
 
     install(tmp_path, definition("child", [{"id": "work", "type": "probe"}]))
 
-    def resolve(self, workflow_id):
+    def resolve(project_root, workflow_id):
         raise error
 
-    monkeypatch.setattr(WorkflowResolver, "resolve", resolve)
+    monkeypatch.setattr(engine_module, "load_workflow_id", resolve)
     parent = definition("parent", [call(continue_on_error=True)])
     if handled:
         state = WorkflowEngine(tmp_path).execute(parent)
@@ -2462,42 +2463,6 @@ def test_verdict_input_remains_forbidden_through_calls_in_fan_out(
     assert "not supported inside fan-out templates" in state.error
 
 
-def test_workflow_result_does_not_inherit_parent_defaults(tmp_path, probe):
-    install(
-        tmp_path,
-        definition(
-            "child",
-            [{"id": "work", "type": "probe"}],
-            workflow={
-                "id": "child",
-                "name": "child",
-                "integration": "child",
-                "model": "child-model",
-                "options": {"x": 2},
-            },
-        ),
-    )
-    state = WorkflowEngine(tmp_path).execute(
-        definition(
-            "parent",
-            [call()],
-            workflow={
-                "id": "parent",
-                "name": "parent",
-                "integration": "parent",
-                "model": "parent-model",
-                "options": {"x": 1},
-            },
-        )
-    )
-
-    call_result = state.step_results["call"]
-    assert call_result["integration"] is None
-    assert call_result["model"] is None
-    assert call_result["options"] == {}
-    assert call_result["input"] == {}
-
-
 def test_child_context_does_not_inherit_item_or_fan_in(tmp_path, probe):
     install(
         tmp_path,
@@ -2525,39 +2490,7 @@ def test_child_context_does_not_inherit_item_or_fan_in(tmp_path, probe):
     }
 
 
-def test_rebind_keeps_unmapped_auto_input(tmp_path, probe):
-    marker = tmp_path / ".specify" / "integration.json"
-    marker.parent.mkdir()
-    marker.write_text('{"version": 1, "default_integration": "first"}')
-    install(
-        tmp_path,
-        definition(
-            "child",
-            [{"id": "wait", "type": "probe", "await": True}],
-            inputs={
-                "approve": {"type": "boolean", "default": False},
-                "integration": {"type": "string", "default": "auto"},
-            },
-        ),
-    )
-    root = definition(
-        "parent",
-        [call(input={"approve": "{{ inputs.approve }}"})],
-        inputs={"approve": {"type": "boolean", "default": False}},
-    )
-    state = WorkflowEngine(tmp_path).execute(root)
-    assert state.status == RunStatus.PAUSED
-    marker.write_text('{"version": 1, "default_integration": "second"}')
-
-    state = WorkflowEngine(tmp_path).resume(state.run_id, {"approve": True})
-
-    assert state.status == RunStatus.COMPLETED
-    binding = state.execution["sequence"]["nodes"][0]["binding"]
-    assert binding["inputs"] == {"approve": True, "integration": "first"}
-
-
-@pytest.mark.parametrize("change", ["disable", "uninstall"])
-def test_bound_call_uses_snapshot_after_target_changes(tmp_path, probe, change):
+def test_bound_call_uses_snapshot_after_target_changes(tmp_path, probe):
     child = definition(
         "child",
         [{"id": "wait", "type": "probe", "await": True}],
@@ -2571,20 +2504,14 @@ def test_bound_call_uses_snapshot_after_target_changes(tmp_path, probe, change):
     )
     state = WorkflowEngine(tmp_path).execute(root)
     assert state.status == RunStatus.PAUSED
-    if change == "disable":
-        from specify_cli.workflows.catalog import WorkflowRegistry
-
-        WorkflowRegistry(tmp_path).add("child", {"version": "1.0.0", "enabled": False})
-    else:
-        directory.rename(tmp_path / "removed-child")
+    directory.rename(tmp_path / "removed-child")
 
     resumed = WorkflowEngine(tmp_path).resume(state.run_id, {"approve": True})
 
     assert resumed.status == RunStatus.COMPLETED
 
 
-@pytest.mark.parametrize("change", ["disable", "uninstall"])
-def test_unbound_call_checks_target_when_resume_reaches_it(tmp_path, probe, change):
+def test_unbound_call_checks_target_when_resume_reaches_it(tmp_path, probe):
     child = definition("child", [{"id": "work", "type": "probe"}])
     directory = install(tmp_path, child)
     root = definition(
@@ -2602,12 +2529,7 @@ def test_unbound_call_checks_target_when_resume_reaches_it(tmp_path, probe, chan
     )
     state = WorkflowEngine(tmp_path).execute(root)
     assert state.status == RunStatus.PAUSED
-    if change == "disable":
-        from specify_cli.workflows.catalog import WorkflowRegistry
-
-        WorkflowRegistry(tmp_path).add("child", {"version": "1.0.0", "enabled": False})
-    else:
-        directory.rename(tmp_path / "removed-child")
+    directory.rename(tmp_path / "removed-child")
 
     resumed = WorkflowEngine(tmp_path).resume(state.run_id, {"approve": "approve"})
 
@@ -2679,7 +2601,12 @@ def test_native_yaml_definition_and_long_id_roundtrip(tmp_path, probe):
     child = definition(
         target, [{"id": "review", "type": "gate", "message": date(2026, 1, 1)}]
     )
-    install(tmp_path, child)
+    try:
+        install(tmp_path, child)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) not in (3, 206):
+            raise
+        pytest.skip(f"Long Windows paths unavailable: {exc}")
     state = WorkflowEngine(tmp_path).execute(definition("parent", [call(target)]))
     assert state.status == RunStatus.PAUSED
     saved = RunState.load(state.run_id, tmp_path)

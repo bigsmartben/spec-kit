@@ -2,6 +2,24 @@
 
 <!-- insert new changelog below this comment -->
 
+## [2.0.0]
+
+### Changed
+
+- This personal fork now ships Spec Kit Core only: eight Skills, one
+  canonical workflow, and the resumable local engine.
+- Install `speckit-init` via `uvx --from <pinned-git-source> speckit-install`;
+  run the engine on demand through the recorded project source.
+- Command and prompt steps use the Harness request/result protocol
+  (`workflow next` and `workflow complete`) instead of launching agents.
+
+### Removed
+
+- The `specify` entry point, platform adapters, MCP server, community package
+  catalogs, self-upgrade, workflow overlays, and step/function packages.
+
+See [moving from 1.x](docs/upgrade.md) before onboarding an existing project.
+
 ## [1.4.4] - 2026-11-21
 
 ### Changed

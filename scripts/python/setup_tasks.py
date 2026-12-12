@@ -131,11 +131,10 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         print(
-            "Template 'tasks-template' was not found in any supported location "
-            "(overrides, presets, extensions, or shared core). Add an override at "
-            ".specify/templates/overrides/tasks-template.md, or run 'specify init' "
-            "/ reinstall shared infra to restore the core "
-            ".specify/templates/tasks-template.md template.",
+            "Template 'tasks-template' was not found in "
+            ".specify/templates/overrides/ or .specify/templates/. Add an override "
+            "at .specify/templates/overrides/tasks-template.md, or run the "
+            "speckit-init skill to install Spec Kit Core into this project.",
             file=sys.stderr,
         )
         return 1

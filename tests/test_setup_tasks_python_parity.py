@@ -11,9 +11,7 @@ from tests.parity_helpers import (
     HAS_POWERSHELL,
     _bash_posix_path,
     bash_cmd,
-    break_wrap_layer,
     clean_env,
-    install_composition_stack,
     install_scripts,
     json_stdout,
     make_repo,
@@ -29,13 +27,7 @@ SCRIPT = "setup-tasks"
 
 
 @pytest.mark.parametrize("feature_env", [False, True], ids=["persisted", "env"])
-@pytest.mark.parametrize(
-    "layer",
-    [
-        "core", "override", "preset", "preset-flat", "preset-registered",
-        "preset-flat-registered", "extension", "extension-flat",
-    ],
-)
+@pytest.mark.parametrize("layer", ["core", "override"])
 def test_all_variants_setup_tasks_in_bracketed_project(
     tmp_path: Path, feature_env: bool, layer: str
 ) -> None:
@@ -51,19 +43,6 @@ def test_all_variants_setup_tasks_in_bracketed_project(
         expected_path = repo / ".specify/templates/overrides/tasks-template.md"
         expected_path.parent.mkdir(parents=True)
         expected_path.write_bytes(b"# Custom Tasks\n")
-    elif layer != "core":
-        folder = "presets" if layer.startswith("preset") else "extensions"
-        relative = "tasks-template.md" if "flat" in layer else "templates/tasks-template.md"
-        expected_path = repo / ".specify" / folder / "demo" / relative
-        expected_path.parent.mkdir(parents=True)
-        expected_path.write_bytes(b"# Custom Tasks\n")
-        if layer.endswith("registered"):
-            presets = repo / ".specify/presets"
-            (presets / "aaa/templates").mkdir(parents=True)
-            (presets / "aaa/templates/tasks-template.md").write_bytes(b"# Decoy\n")
-            (presets / ".registry").write_bytes(
-                b'{"presets":{"demo":{"priority":1},"aaa":{"enabled":false}}}'
-            )
     env = clean_env()
     if feature_env:
         env["SPECIFY_FEATURE_DIRECTORY"] = "specs/001-my-feature"
@@ -96,11 +75,12 @@ def test_installed_python_json_preserves_stock_tasks_template(
     from specify_cli import app
 
     project = tmp_path / "project"
+    project.mkdir()
     initialized = CliRunner().invoke(
         app,
         [
-            "init", str(project), "--integration", "codex", "--script", "py",
-            "--ignore-agent-tools", "--non-interactive",
+            "core", "install", str(project), "--script", "py",
+            "--source", "git+https://github.com/bigsmartben/spec-kit@2.0.0",
         ],
     )
     assert initialized.exit_code == 0, initialized.output
@@ -202,10 +182,11 @@ def test_python_override_template_wins_matches_bash(repo: Path) -> None:
 
 
 @requires_bash
-def test_all_variants_return_composed_tasks_template(repo: Path) -> None:
-    expected = install_composition_stack(
-        repo, "tasks-template", "# Tasks Template\n"
-    )
+def test_all_variants_return_overridden_tasks_template(repo: Path) -> None:
+    expected = "# Tasks override\n"
+    overrides = repo / ".specify" / "templates" / "overrides"
+    overrides.mkdir()
+    (overrides / "tasks-template.md").write_bytes(expected.encode("utf-8"))
 
     results = [
         run(bash_cmd(repo, SCRIPT, "--json"), repo),
@@ -218,23 +199,6 @@ def test_all_variants_return_composed_tasks_template(repo: Path) -> None:
     for variant, result in zip(("bash", "python", "powershell"), results):
         assert result.returncode == 0, (variant, result.stderr)
         assert json_stdout(result)["TASKS_TEMPLATE_CONTENT"] == expected, variant
-
-
-@requires_bash
-def test_all_variants_fail_for_broken_tasks_composition(repo: Path) -> None:
-    install_composition_stack(repo, "tasks-template", "# Tasks Template\n")
-    break_wrap_layer(repo, "tasks-template")
-
-    results = [
-        run(bash_cmd(repo, SCRIPT, "--json"), repo),
-        run(py_cmd(repo, SCRIPT, "--json"), repo),
-    ]
-    if HAS_POWERSHELL:
-        results.append(run(ps_cmd(repo, SCRIPT, "-Json"), repo))
-
-    for variant, result in zip(("bash", "python", "powershell"), results):
-        assert result.returncode != 0, (variant, result.stdout)
-    assert all(result.stdout == "" for result in results)
 
 
 @requires_bash

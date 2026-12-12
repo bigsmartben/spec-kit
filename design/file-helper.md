@@ -1,66 +1,23 @@
 # Scoped FileHelper and project policy
 
-`specify_cli.file_helper.FileHelper` owns filesystem operations under one
-explicitly established root. Project-command boundaries now validate persisted
-policy, and init-options bootstrap I/O uses the helper. Other existing command
-filesystem operations are **not yet migrated**: loading policy alone does not
-enforce symlink behavior on those operations. Shared infrastructure, registration,
-managed storage, catalogs, scripts and runtime operations retain their existing
-behavior until their dependent migration stages.
+`specify_cli.file_helper.FileHelper` owns filesystem operations under an
+explicitly established root. The project resolver validates the `.specify`
+marker and any legacy policy file at the selected cwd or `SPECIFY_INIT_DIR`
+boundary. It does not add ancestor discovery. Projectless invocations need
+no marker. Loading policy alone does not enforce it on unmigrated operations.
 
-Only `specify init --allow-symlinks` exposes the setting; init defaults to deny
-and persists the literal JSON boolean `allow_symlinks` in
-`.specify/init-options.json`. Re-init without the flag records `false`.
-Other project-scoped commands validate the selected project's current
-configuration each invocation, including successive invocations in one process.
-No global flag, per-command override, mutable global policy, or cache is used.
-Projectless help/version/tool operations do not require configuration.
-`check` is an optional project consumer: it validates any present policy at its
-selected cwd/override boundary before loading installed integrations or checking
-tools, but still permits a missing project marker or configuration in cwd.
-Existing resolution rules, including `SPECIFY_INIT_DIR`, bundle ancestor search,
-direct workflow-file roots and explicit init targets, determine which root is
-checked; policy loading does not add ancestor discovery.
-Event execution retains its cwd-only selection and does not acquire an
-override or project-marker requirement; it preflights any present cwd policy
-before invoking handlers. Bundle ancestor search continues only when a marker
-is genuinely absent. A nearer forbidden/present invalid `.specify` entry fails
-at that candidate rather than selecting an ancestor or initializing elsewhere.
-
-Missing configuration or a missing key means deny. Only literal JSON
-`true`/`false` values are valid. Invalid JSON, non-object documents, invalid
-encoding, unreadable files and invalid values fail explicitly before mutations
-at the project boundary. Dangling configuration links are present forbidden
-entries, not missing defaults.
-
-Configuration bootstrap reads **and writes** always use a deny-mode helper,
-even when stored operational policy or the init flag allows symlinks.
-`.specify` and `init-options.json` below the trusted project root must not be
-links or unsupported reparse points. Root/OS aliases retain the foundation's
-trusted-boundary treatment. For a new init root, `prepare_init_root` creates its
-missing suffix using a deny-mode helper rooted at the nearest existing parent;
-an existing explicitly supplied root alias is trusted. `preflight_init_root`
-validates the original requested spelling without creating a root, including
-missing-parent traversal and dangling-parent evidence before canonicalization.
-Before presence probes, every prefix preceding `..` must be an existing
-directory: Windows can otherwise fold `missing/../existing` into an apparently
-existing target. Valid existing-directory/root-alias traversal remains trusted;
-prefix permission and other I/O failures remain explicit errors.
-Init's external-adapter lifecycle validates existing target policy before
-reading integration records, loading adapters or preparing catalog packages.
-When that lifecycle requires a
-transaction, it creates the target under the existing lock using the original
-requested spelling and `prepare_init_root`, before invoking the inner handler.
-The recorded pre-transaction directory state retains that spelling, so a newly
-created root does not become a spurious existing-directory conflict. Lock,
-journal and handler operations retain their canonical project identity after
-the original spelling has been validated.
+Core does not expose an installation flag for symlinks. The compatibility
+reader still validates `.specify/init-options.json` when present. Its
+`allow_symlinks` key must be a literal JSON boolean; absence defaults to deny.
+Invalid configuration fails explicitly. Read and write configuration with a
+deny-mode helper even when operational policy allows contained links. Core
+state and local workflow storage also deny links; they are not controlled by
+the compatibility policy.
 
 ## Policy handoff for dependent migrations
 
 `specify_cli._file_policy.read_project_options(root)` is the strict bootstrap
-reader; it is separate from the legacy tolerant `load_init_options` library
-API. `project_files(root)` reads policy afresh and returns an immutable
+reader. `project_files(root)` reads policy afresh and returns an immutable
 `FileHelper(root, allow_symlinks=...)`. Pass that returned operation owner
 explicitly to domain consumers; do not reconstruct a default helper and lose
 the policy. `specify_cli._project.resolve_specify_project_files()` performs the
@@ -71,36 +28,8 @@ a later invocation resolves a new helper, so manual edits take effect. Use the
 returned owner as a context manager, or call `close()` in the owner's cleanup
 path, to release retained root handles at that operation boundary.
 
-The `specify_cli.integration_state` helpers are an explicit managed-metadata
-exception to this handoff. Their reads and writes of `.specify/integration.json`
-always use deny mode, including contained links when `allow_symlinks` is true.
-This preserves the
-[integration lifecycle's restriction](integration.md#storage-loading-and-lifecycle)
-against symlinked write destinations before snapshotting and mutation.
-This guarantee does not cover unmigrated consumers such as
-`bundles.project.active_integration`, whose containment-checked reads can still
-follow contained state-file links.
-
-The shared CLI resolver and bundle ancestor search use a deny-mode FileHelper
-probe for the `.specify` marker. Their Path-returning resolvers preflight
-policy without changing their return type or domain constructors. They do not
-implicitly equip unmigrated domain consumers with an operation helper. Failures
-are translated into existing
-command diagnostics, with a single `{"error": "..."}` on stderr and empty
-stdout for JSON policy failures; artifact/list surfaces preserve their error
-envelope contracts. Artifact list/info validate their explicit project roots in
-the shared application operations, so CLI and MCP peer adapters share the same
-policy semantics while retaining their own error envelopes.
-
-`save_project_options` and the compatibility `save_init_options` writer use
-deny-mode bootstrap I/O. Init merges its owned settings into existing valid
-options, preserving unrelated fields. Integration option update/clear/version
-paths use the strict reader and retain `allow_symlinks`. Unmigrated tolerant
-library readers keep their existing missing/malformed fallback contracts.
-Configuration writers validate their deny-mode destination before the existing
-file-change observer snapshots it, then retain the before/after observer hooks
-around the write. Downstream init failures therefore remain covered by the
-existing lifecycle rollback, including prior policy and unrelated options.
+The shared CLI resolver uses a deny-mode probe for `.specify`. Policy failures
+on JSON surfaces return an error on stderr and no success result on stdout.
 
 ```python
 from specify_cli.file_helper import FileHelper
@@ -201,7 +130,7 @@ reparse changes: handle-relative operations retain the opened directory object
 instead of following its changed pathname. These locks are released at the end of
 deletion; the metadata-only reference remains until the helper closes. Automatic
 finalization is a compatibility fallback, not a substitute for deterministic
-cleanup. Bootstrap configuration and managed integration-state consumers close
+cleanup. Bootstrap configuration and managed-state readers close
 their own helpers explicitly. Installed-workflow listing also closes its
 `project_files()` owner on every validation, registry-read, and successful exit;
 other consumers receiving `project_files()` own its lifetime.
@@ -230,6 +159,8 @@ descriptor-relative or change their documented concurrency limitations.
   policy. A missing path returns false; regular and special files raise
   `NotADirectoryError`. Denied links and unsupported reparse points retain
   their policy errors rather than appearing absent.
+- `stat(path)` checks containment and link policy before reading entry
+  metadata. Like other pathname-based preflights, it is not a snapshot.
 - `iterdir(path, select=None)` enumerates the selected directory's immediate
   entries in deterministic name order. The optional caller-supplied predicate
   receives each bare name before its entry is inspected. Only included entries
@@ -249,7 +180,9 @@ descriptor-relative or change their documented concurrency limitations.
   not a path. If both the body and cleanup fail, the body exception propagates
   with cleanup details attached as a note. The yielded path uses the same
   spelling rule as `iterdir`; cleanup uses the resolved staging location.
-- `read_bytes(path)` / `read_text(path, encoding="utf-8")` read regular files.
+- `open_read(path)` keeps the validated binary read handle open for streaming
+  or bounded reads. `read_bytes(path)` / `read_text(path, encoding="utf-8")`
+  use the same validated handle.
 - `create_bytes(path, content, mode=0o644)` / `create_text(...)` exclusively
   create files with existing parents. A no-follow `lstat` preflight rejects
   existing leaves, including dangling links, before opening the destination.
@@ -276,7 +209,11 @@ descriptor-relative or change their documented concurrency limitations.
   create or update files with existing parents. Text variants also accept
   `encoding="utf-8"`. Replacement files use the supplied mode; metadata and
   hard-link identity are not preserved. Atomic means same-directory
-  `os.replace`, not crash durability.
+  `os.replace`, not crash durability. `write_bytes(..., respect_umask=True)`
+  creates the temporary file with a mode narrowed by the process umask.
+- `exclusive_lock(path)` acquires an OS lock on a regular in-root file with
+  existing parents. Keep the lock file after use so concurrent operations
+  always lock the same entry. Core install and uninstall share this lock.
 - `overwrite_text(path, content, encoding="utf-8")` is a **non-atomic** text
   upsert with existing parents, used for configuration compatibility. It uses
   the same accessed-path/link/containment checks as other operations, follows
@@ -313,6 +250,8 @@ descriptor-relative or change their documented concurrency limitations.
   bit creates a read-only file, matching native text creation, without changing
   the attributes of an existing file.
 - `delete(path, recursive=False)` unlinks files/links or removes directories.
+  Pass `directory=True` to require a directory or `directory=False` to reject
+  directories. The default accepts either.
   Nonrecursive directory deletion requires an empty directory. The established
   root cannot be deleted. Recursive enumeration and each removal use anchored
   directories. Each deletion borrows the root handle retained at construction,
@@ -493,6 +432,5 @@ This is not runtime enforcement or whole-program type inference.
 
 Only three modules are exempt: `file_helper.py` implements the primitives,
 `_file_handles.py` provides native filesystem operations, `_file_policy.py`
-establishes trusted roots and bootstraps policy. The deny-mode policy for
-`integration_state.py` does not exempt it from this guard. Existing direct calls
+establishes trusted roots and bootstraps policy. Existing direct calls
 elsewhere are not exempt when their call sites change.

@@ -46,51 +46,6 @@ feature artifacts, and downstream commands are not modified here.
   as `__SPECKIT_COMMAND_SPECIFY__`, without invoking it.
 - If there are no deferred intents, omit the `Next Actions` section.
 
-## Pre-Execution Checks
-
-**Check for extension hooks (before constitution update)**:
-- Check if `.specify/extensions.yml` exists in the project root.
-- If it exists, read it and look for entries under the `hooks.before_constitution` key
-- If the YAML cannot be parsed or is invalid, do not skip silently: tell the user that
-  `.specify/extensions.yml` could not be read (include the parser error) and that no hooks were
-  checked, including any mandatory (`optional: false`) hooks registered there, then continue
-  normally
-- Filter out hooks where `enabled` is explicitly `false`. Treat hooks without an `enabled` field
-  as enabled by default.
-- For each remaining hook, do **not** attempt to interpret or evaluate hook `condition`
-  expressions:
-  - If the hook has no `condition` field, or it is null/empty, treat the hook as executable
-  - If the hook defines a non-empty `condition`, skip the hook and leave condition evaluation to
-    the HookExecutor implementation
-- For each executable hook, output the following based on its `optional` flag:
-  - **Optional hook** (`optional: true`):
-    ```
-    ## Extension Hooks
-
-    **Optional Pre-Hook**: {extension}
-    Command: `/{command}`
-    Description: {description}
-
-    Prompt: {prompt}
-    To execute: `/{command}`
-    ```
-  - **Mandatory hook** (`optional: false`):
-    ```
-    ## Extension Hooks
-
-    **Automatic Pre-Hook**: {extension}
-    Executing: `/{command}`
-    EXECUTE_COMMAND: {command}
-
-    Wait for the result of the hook command before proceeding to the Outline.
-    ```
-    After emitting the block above you MUST actually invoke the hook and wait for it to finish
-    before continuing. Run it the same way you would run the command yourself in this agent/session
-    (the invocation may differ from the literal `{command}` id shown above, e.g. a skills-mode agent
-    runs it as `/skill:speckit-...` or `$speckit-...`). Emitting the block alone does not run the
-    hook.
-- If no hooks are registered or `.specify/extensions.yml` does not exist, skip silently
-
 ## Outline
 
 You are updating `.specify/memory/constitution.md` as the repository governance authority. Its
@@ -116,10 +71,9 @@ Follow this execution flow:
 2. Resolve the constitution scaffold before changing the output:
    - Run `{SCRIPT}` from the repository root and parse `TEMPLATE_CONTENT` as the active template
      for the constitution.
-   - The shared resolver must apply project overrides, composing preset layers, and extension
-     layers before the core fallback. Resolution must succeed before continuing. If it fails, stop
-     and report the error; do not continue with only one contributing template layer.
-   - Do not read a composed template directly from disk when a resolved layer stack is required.
+   - The shared resolver selects the project override if present, otherwise the Core template.
+     Resolution must succeed before continuing. If it fails, stop and report the error.
+   - Do not read a template directly from disk in place of using the shared resolver.
      Do not write back to any versioned template layer.
    - Use the resolved `constitution-template` for the complete document, including its
      boundary-only architecture section. Do not invent a separate blueprint or contract template.
@@ -196,8 +150,8 @@ Follow this execution flow:
 
 8. Write the completed constitution:
    - Write only `.specify/memory/constitution.md`.
-   - Do not create or modify resolved templates, project overrides, presets, extensions, feature
-     artifacts, or application files.
+   - Do not create or modify resolved templates, project overrides, feature artifacts, or
+     application files.
 
 9. Output a final summary to the user with:
    - New constitution version and bump rationale, or an explicit `unchanged` result.
@@ -222,46 +176,3 @@ If critical information is missing (e.g., a ratification date is truly unknown),
 `TODO(<FIELD_NAME>): explanation` and include it in the Sync Impact Report under deferred items.
 
 Write only `.specify/memory/constitution.md`; do not create or modify template source files.
-
-## Post-Execution Checks
-
-**Check for extension hooks (after constitution update)**:
-Check if `.specify/extensions.yml` exists in the project root.
-- If it exists, read it and look for entries under the `hooks.after_constitution` key
-- If the YAML cannot be parsed or is invalid, do not skip silently: tell the user that
-  `.specify/extensions.yml` could not be read (include the parser error) and that no hooks were
-  checked, including any mandatory (`optional: false`) hooks registered there, then continue
-  normally
-- Filter out hooks where `enabled` is explicitly `false`. Treat hooks without an `enabled` field
-  as enabled by default.
-- For each remaining hook, do **not** attempt to interpret or evaluate hook `condition`
-  expressions:
-  - If the hook has no `condition` field, or it is null/empty, treat the hook as executable
-  - If the hook defines a non-empty `condition`, skip the hook and leave condition evaluation to
-    the HookExecutor implementation
-- For each executable hook, output the following based on its `optional` flag:
-  - **Optional hook** (`optional: true`):
-    ```
-    ## Extension Hooks
-
-    **Optional Hook**: {extension}
-    Command: `/{command}`
-    Description: {description}
-
-    Prompt: {prompt}
-    To execute: `/{command}`
-    ```
-  - **Mandatory hook** (`optional: false`):
-    ```
-    ## Extension Hooks
-
-    **Automatic Hook**: {extension}
-    Executing: `/{command}`
-    EXECUTE_COMMAND: {command}
-    ```
-    After emitting the block above you MUST actually invoke the hook and wait for it to finish
-    before continuing. Run it the same way you would run the command yourself in this agent/session
-    (the invocation may differ from the literal `{command}` id shown above, e.g. a skills-mode agent
-    runs it as `/skill:speckit-...` or `$speckit-...`). Emitting the block alone does not run the
-    hook.
-- If no hooks are registered or `.specify/extensions.yml` does not exist, skip silently

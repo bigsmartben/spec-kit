@@ -11,7 +11,7 @@ These are one time installations required to be able to test your changes locall
 1. Install [Python 3.11+](https://www.python.org/downloads/)
 1. Install [uv](https://docs.astral.sh/uv/) for package management
 1. Install [Git](https://git-scm.com/downloads)
-1. Have an [AI coding agent available](https://github.github.io/spec-kit/integrations/index.html)
+1. For manual Skill tests, use a Harness that supports [Core onboarding](docs/installation.md).
 
 <details>
 <summary><b>💡 Hint if you are using <code>VSCode</code> or <code>GitHub Codespaces</code> as your IDE</b></summary>
@@ -36,8 +36,8 @@ On [GitHub Codespaces](https://github.com/features/codespaces) it's even simpler
 > If your pull request introduces a large change that materially impacts the work of the CLI or the rest of the repository (e.g., you're introducing new templates, arguments, or otherwise major changes), make sure that it was **discussed and agreed upon** by the project maintainers. Pull requests with large changes that did not have a prior conversation and agreement will be closed.
 
 1. Fork and clone the repository
-1. Set up this checkout's `.venv` and editable install using the [local development guide](https://github.github.io/spec-kit/how-to/local-development.html)
-1. Make sure the CLI works: `.venv/bin/specify --help` (Windows PowerShell: `.\.venv\Scripts\specify.exe --help`)
+1. Set up this checkout's `.venv` using the [local development guide](docs/how-to/local-development.md)
+1. Make sure the CLI works: `.venv/bin/speckit --help` (Windows PowerShell: `.\.venv\Scripts\speckit.exe --help`)
 1. Create a new branch (see [Branch naming](#branch-naming) below)
 1. Make your change, add tests, and make sure everything still works
 1. Test the CLI functionality with a sample project if relevant
@@ -46,7 +46,7 @@ On [GitHub Codespaces](https://github.com/features/codespaces) it's even simpler
 
 Use a separate `.venv` per checkout or worktree and run the CLI and tests through
 that environment's explicit executable paths. Follow [Testing setup](#testing-setup)
-before running the manual slash-command tests described below.
+before running manual Skill tests.
 
 Here are a few things you can do that will increase the likelihood of your pull request being accepted:
 
@@ -59,26 +59,9 @@ Here are a few things you can do that will increase the likelihood of your pull 
 
 Accounts with three open pull requests may continue submitting changes, but additional submissions may be placed behind contributions from other authors in the review queue. Coding agents must follow the [agent-authored PR rules](#agent-authored-git-and-review-activity) before opening another pull request.
 
-### Integration pull requests
-
-Follow the [integration delivery boundary](design/integration.md#integration-delivery-boundary)
-when adding or updating an integration. Keep integration-specific behavior in
-its package; registry wiring, catalog metadata, integration-specific tests,
-documentation, and agent-specific devcontainer tooling may accompany it in the
-same PR, even though those files live outside the integration package.
-
-If the integration requires changes to shared runtime behavior, integration
-base classes, rendering, lifecycle management, CLI behavior, or core templates
-or scripts, submit **at least two PRs**: one for the prerequisite shared behavior
-and one for the integration. The prerequisite PR must justify the shared change
-independently under the [evidence gate](#evidence-gate) and follow
-[Testing deterministic behavior](#testing-deterministic-behavior), including
-regression evidence for bug fixes. It must work and be testable without the new
-integration; moving an agent-specific workaround into core does not justify it.
-
-Identify the prerequisite PRs in the integration PR and merge them before
-merging the integration PR. Changes outside the integration package that only
-wire up or document the integration do not, by themselves, require a split.
+The [Core design](design/core-workflow-only.md) defines scope. Do not add
+community distribution or Harness-specific adapters. Changes to the Harness
+protocol must keep schemas, CLI behavior, and cross-process tests aligned.
 
 ### Evidence gate
 
@@ -120,7 +103,7 @@ Verdict (one per item):
 | `triage-must-have` | Verdict: high-value, important work for Spec Kit — do first |
 | `triage-nice-to-have` | Verdict: evidence-backed fix or greenlit feature — land after review |
 | `triage-can-wait` | Verdict: valid and in-scope but deprioritized; held behind the evidence gate |
-| `triage-out-of-scope` | Verdict: won't land in core — invalid, duplicate, off-mission, or redirected to an extension |
+| `triage-out-of-scope` | Verdict: won't land in Core — invalid, duplicate, or outside the Core scope |
 
 Author actions:
 
@@ -135,48 +118,11 @@ Author actions:
 | `author-over-cap` | Over the 3-open-PR cap or repetitive batch submissions — please consolidate |
 | `author-awaiting` | Waiting on author response (handed off to the existing stale workflow) |
 
-Some pull requests are closed as `triage-out-of-scope` rather than merged — most commonly
-when the same change is already in `main`, when a request is better served as a community
-extension, when an existing feature already covers it, or when a catalog change came in as
-a direct edit instead of a submission issue. A close always comes with a comment explaining
-why and, where relevant, where to go instead.
+Some pull requests are closed as `triage-out-of-scope` rather than merged, for
+example when an existing feature already covers the request or the change belongs
+in a Harness rather than Core. A close includes an explanation.
 
 For further reading on the thinking behind this gate, see [one maintainer's perspective on AI-sourced contributions](https://blog.manorrock.com/blog/2026/09/08/spec_kit_ai_source.html). That piece is a personal viewpoint, not project policy — the policy is what's documented here.
-
-### Community catalog submissions
-
-To add or update a community extension, preset, bundle, or workflow step in the catalog, **open an
-`[Extension]` / `[Preset]` / `[Bundle]` / `[Workflow Step]` submission issue** — do not edit
-`extensions/catalog.community.json` (or the preset/bundle/step catalogs) directly in a pull
-request. Opening the form applies the `triage-must-have` intake verdict but does
-not start validation. During triage, a maintainer applies the component's submission
-label (`workflow-step-submission` for workflow steps) to start the automated workflow.
-It validates release metadata, pinned download URLs, and digests; successful
-validation proposes a draft catalog PR for maintainer review.
-A hand-edited catalog PR bypasses that validation and will be closed with a pointer back
-to the issue flow.
-
-This applies to **new entries, version updates, and repairs alike** — a version bump or a
-fix to a broken entry is still an update and needs the same validation. Always pin
-`download_url` to a release tag (e.g. `.../releases/download/<tag>/...` or
-`.../archive/refs/tags/<tag>.zip`); never use `releases/latest/`.
-Workflow-step submissions still require a pinned archive `download_url` as release
-provenance and evidence for the author's direct-archive installation test. Catalog
-installation uses separate tag-pinned individual file URLs and per-file digests;
-see [Community Workflow Step Types](docs/community/workflow-steps.md).
-
-### External agent adapters
-
-External integrations adapt the host's commands and extension/preset
-contributions; they do not redistribute a core command inventory. Publish a
-standalone package with root `integration.yml` and `__init__.py`, then advertise
-its pinned archive URL and preferably its SHA-256 in a catalog. Registering a
-catalog only enables discovery/download; importing executable adapter code
-requires the user's trust decision and an install-enabled source. Follow the
-[integration API and lifecycle design](design/integration.md#external-adapter-package-contract)
-and [integration catalog contribution guide](docs/integrations/contributing.md).
-Add public-path positive and negative tests rather than injecting test classes
-directly into the registry; include fresh-process loading and rollback evidence.
 
 ### Branch naming
 
@@ -189,7 +135,6 @@ Choose the prefix from:
 | `feat/` | New features | `feat/2342-workflow-cli-alignment` |
 | `fix/` | Bug fixes | `fix/2653-paths-only-validation` |
 | `docs/` | Documentation changes | `docs/2677-branch-naming-convention` |
-| `community/` | Community catalog additions | `community/2492-add-mde-extension` |
 | `chore/` | Maintenance, tooling, CI | `chore/2366-editorconfig` |
 
 Put an existing issue number immediately after the prefix to make the branch
@@ -200,31 +145,19 @@ short, descriptive, and kebab-case.
 
 ### Does Spec Kit use Spec Kit?
 
-Yes — we dogfood Spec Kit while developing Spec Kit, especially for substantial
-features and changes to the development workflow. Contributors are asked to test
-relevant changes through the Spec-Driven Development commands. The
-[feature assessment workflow](https://github.com/github/spec-kit/blob/main/.github/workflows/feature-assess.md)
-is currently the automated dogfooding path: its setup uses the CLI from the
-current checkout to initialize Copilot and install the `assess` extension, after
-which Copilot follows the generated assessment skills against feature requests.
-The other agentic workflows currently operate independently of the Specify CLI.
-
-This does not mean every change goes through the full workflow. Small fixes can
-use the normal issue, pull request, review, and test process. Dogfooding
-scaffolding and artifacts under `.github/agents/`, `.github/prompts/`,
-`.github/copilot-instructions.md`, `.grok/`, `.specify/`, and `specs/` are
-intentionally gitignored. The automated assessment workflow is ephemeral and
-neither commits nor pushes its generated Copilot skills, so its output does not
-enter repository history.
+Test substantial workflow changes through the Core Skills in a separate
+scratch project. Small fixes can use the normal issue, pull request, review,
+and test process. Keep generated local Harness configuration, `.specify/`,
+and scratch `specs/` out of repository history.
 
 ### Workflow expectations
 
 When working on spec-kit:
 
-1. Test changes with the `specify` CLI commands (`/speckit.specify`, `/speckit.tasks`, `/speckit.implement`) in your coding agent of choice
-2. Verify templates are working correctly in `templates/` directory
-3. Test script functionality in the `scripts/` directory
-4. Ensure memory files (`memory/constitution.md`) are updated if major process changes are made
+1. Test affected Skills and project templates through the Harness.
+2. Check the scoped Bash, Windows PowerShell 5.1, and Python script paths.
+3. Keep `specify → review-spec → tasks → implement` and the frozen artifact
+   boundaries intact.
 
 ### Testing deterministic behavior
 
@@ -232,7 +165,7 @@ Behavioral changes to repository-maintained code or configuration that runs or
 controls execution without an LLM require tests for both intended behavior
 (positive cases) and relevant invalid inputs, failures, or prevented behavior
 (negative cases). This includes Python, shell, and PowerShell code in the CLI,
-core scripts, extensions, presets, and tooling; workflow step types; and
+Core scripts and tooling; workflow step types; and
 execution wiring such as script selection, workflow shell steps, and CI `run:`
 steps. Existing tests count when they cover the changed behavior.
 
@@ -254,24 +187,24 @@ require invented tests.
 For the smoothest review experience, validate changes in this order:
 
 1. **Run focused automated checks first** — use the quick verification commands [below](#automated-checks) to catch scaffolding and configuration regressions early.
-2. **Run manual workflow tests second** — if your change affects slash commands or the developer workflow, follow the [manual testing](#manual-testing) section to choose the right commands, run them in an agent, and capture results for your PR.
+2. **Run manual workflow tests second** — if your change affects Skills or the
+   workflow, follow [manual testing](#manual-testing) and record the results.
 
 ### Automated checks
 
-#### Agent configuration and wiring consistency
+#### Wheel contents and Harness handoff
 
 ```bash
-.venv/bin/python -m pytest tests/test_agent_config_consistency.py -q
+SPECKIT_TEST_WHEEL=1 .venv/bin/python -m pytest tests/contract/test_core_wheel.py -q
 ```
 
-Run this when you change agent metadata, context update scripts, or integration wiring.
-On Windows PowerShell, use `.\.venv\Scripts\python.exe` instead of
-`.venv/bin/python`. Complete the [local environment setup](https://github.github.io/spec-kit/how-to/local-development.html#1-prepare-the-checkout)
-first.
+On Windows PowerShell, set `$env:SPECKIT_TEST_WHEEL = '1'` and use
+`.\.venv\Scripts\python.exe`. Run this when changing packaging, Core
+installation, or the workflow handoff. It does not replace real Harness UAT.
 
 #### Running the full test suite
 
-Complete the [local environment setup](https://github.github.io/spec-kit/how-to/local-development.html#1-prepare-the-checkout),
+Complete the [local environment setup](docs/how-to/local-development.md),
 then run `pytest` through this checkout's interpreter:
 
 ```bash
@@ -335,29 +268,16 @@ check until a follow-up cleanup tightens the threshold.
 
 #### Testing setup
 
-Follow the [local development guide](https://github.github.io/spec-kit/how-to/local-development.html#1-prepare-the-checkout)
-to create this checkout's `.venv` and install it in editable mode. From the
-Spec Kit repository root, initialize a separate test project with that CLI:
-
-```bash
-.venv/bin/specify init <temp-dir>/speckit-test --integration <agent>
-cd <temp-dir>/speckit-test
-```
-
-On Windows PowerShell, use `.\.venv\Scripts\specify.exe` instead of
-`.venv/bin/specify`. Open the generated project in your agent. If further CLI
-commands are needed from that directory, use the absolute path to the original
-checkout's `.venv` executable, not a globally installed `specify`.
+Build and test the current checkout's wheel first. For end-to-end onboarding
+use [the install guide](docs/installation.md) in a separate project, with a
+Git source pinned to the revision under test. `speckit-init` discovers the
+Harness's local paths; do not substitute another checkout's editable install.
 
 #### Manual testing process
 
-Any change that affects a slash command's behavior requires manually testing that command through a coding agent and submitting results with the PR.
-
-1. **Identify affected commands** — use the [prompt below](#determining-which-tests-to-run) to have your agent analyze your changed files and determine which commands need testing.
-2. **Set up a test project** — scaffold from your local branch (see [Testing setup](#testing-setup)).
-3. **Run each affected command** — invoke it in your agent, verify it completes successfully, and confirm it produces the expected output (files created, scripts executed, artifacts populated).
-4. **Run prerequisites first** — commands that depend on earlier commands (for example, `/speckit.tasks` requires `/speckit.specify`, and `/speckit.implement` requires `/speckit.tasks`) must be run in order.
-5. **Report results** — paste the [reporting template](#reporting-results) into your PR with pass/fail for each command tested.
+Run each affected Skill in the Harness and verify the files it owns. For the
+canonical workflow, start with Specify, record a human review verdict, then
+run Tasks and Implement. Verify evidence without changing the frozen contract.
 
 #### Reporting results
 
@@ -366,50 +286,21 @@ Paste this into your PR:
 ```markdown
 ## Manual test results
 
-**Agent**: [e.g., GitHub Copilot in VS Code]  |  **OS/Shell**: [e.g., macOS/zsh]
+**Harness**: [...] | **OS/Shell**: [...] | **Source pin**: [...]
 
-| Command tested | Notes |
+| Skill or workflow | Result and evidence |
 |----------------|-------|
-| `/speckit.command` | |
+| `speckit-specify` | |
 ```
 
 #### Determining which tests to run
 
-Copy this prompt into your agent. Include the agent's response (selected tests plus a brief explanation of the mapping) in your PR.
-
-```text
-Read CONTRIBUTING.md, then run `git diff --name-only main` to get my changed files.
-For each changed file, determine which slash commands it affects by reading
-the command templates in templates/commands/ to understand what each command
-invokes. Use these mapping rules:
-
-- templates/commands/X.md → the command it defines
-- scripts/bash/Y.sh or scripts/powershell/Y.ps1 → every command that invokes that script (grep templates/commands/ for the script name). Also check transitive dependencies: if the changed script is sourced by other scripts (e.g., common.sh is sourced by create-new-feature.sh, check-prerequisites.sh, setup-tasks.sh), then every command invoking those downstream scripts is also affected
-- templates/Z-template.md → every command that consumes that template during execution
-- src/specify_cli/*.py → CLI commands (`specify init`, `specify check`, `specify extension *`, `specify preset *`); test the affected CLI command and, for init/scaffolding changes, at minimum test /speckit.specify
-- extensions/X/commands/* → the extension command it defines
-- extensions/X/scripts/* → every extension command that invokes that script
-- extensions/X/extension.yml or config-template.yml → every command in that extension. Also check if the manifest defines hooks (look for `hooks:` entries like `before_specify`, `after_implement`, etc.) — if so, the core commands those hooks attach to are also affected
-- presets/*/* → test preset scaffolding via `specify init` with the preset
-- pyproject.toml → packaging/bundling; test `specify init` and verify bundled assets
-
-Include prerequisite tests (e.g., T5 requires T3 requires T1).
-
-Output in this format:
-
-### Test selection reasoning
-
-| Changed file | Affects | Test | Why |
-|---|---|---|---|
-| (path) | (command) | T# | (reason) |
-
-### Required tests
-
-Number each test sequentially (T1, T2, ...). List prerequisite tests first.
-
-- T1: /speckit.command — (reason)
-- T2: /speckit.command — (reason)
-```
+| Surface | Relevant tests |
+| --- | --- |
+| Command or artifact templates | Render and run each Skill that owns or consumes them, including prerequisites |
+| Bash, PowerShell, or Python scripts | Test affected runtime variants and every direct or transitive Skill caller |
+| Installer, renderer, packaging | Check the built wheel and run `speckit-init` in a clean project |
+| Workflow engine or handoff | Test affected commands, pauses and resumes, and the full `speckit` workflow |
 
 ## AI contributions in Spec Kit
 
@@ -430,9 +321,10 @@ That being said, if you are using any kind of AI assistance (e.g., agents, ChatG
 
 If your PR responses or comments are being generated by an AI, disclose that as well, naming the same agent, model(s), settings/mode, and extent.
 
-As an exception, trivial spacing or typo fixes don't need to be disclosed, so long as the changes are limited to small parts of the code or short phrases. The catalog-submission issue forms (extension, preset, and bundle submissions) feed content-neutral validation automation rather than code review, so they carry no disclosure field and are exempt from this requirement. Spec Kit's own bundled agentic workflows (the automated bug-fix and community-catalog prompts under `.github/workflows/`) are likewise exempt: they run as a fixed, known agent and open draft PRs for maintainer review, so their agent identity is inherent to the workflow rather than self-declared per contribution.
+As an exception, trivial spacing or typo fixes don't need to be disclosed, so
+long as the changes are limited to small parts of the code or short phrases.
 The trivial-fix exception does not waive the disclosures below for agents acting
-on behalf of a contributor; the bundled workflows retain their exception.
+on behalf of a contributor.
 
 An example disclosure:
 
@@ -463,8 +355,7 @@ not cover later commits or review rounds.
   open PRs in this repository. If so, explain that another submission may
   receive lower review priority and obtain the filer's explicit permission.
   Without it, including during autonomous operation, leave the work on a branch
-  and report that confirmation is required. Repository-owned `gh-aw` maintenance
-  workflows are exempt from this count check.
+  and report that confirmation is required.
 - **For every agent-authored commit:** Include an `Assisted-by:` trailer naming
   the actual agent and model and whether it acted `autonomous` or `supervised`,
   for example, `Assisted-by: GitHub Copilot (model: Claude Opus 4.8, autonomous)`.

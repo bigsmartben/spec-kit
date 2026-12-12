@@ -58,9 +58,6 @@ def evaluate_condition(condition: str, context: Any) -> bool:
     # branch (and keeping a ``while``/``do-while`` looping) on a step that
     # printed "false". A workflow cannot strip it itself -- no registered
     # filter trims whitespace (there is no ``trim``).
-    # ``InitStep._resolve_bool`` and the catalog readers already strip before
-    # matching boolean text. ``bool(result)`` below still sees the raw string,
-    # so no non-boolean text changes truthiness.
     if isinstance(result, str):
         lower = result.strip().lower()
         if lower == "false":

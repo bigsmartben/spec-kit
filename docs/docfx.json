@@ -5,19 +5,12 @@
         "files": [
           "*.md",
           "toc.yml",
-          "community/*.md",
-          "community/presets/*.md",
-          "bundles/*.md",
-          "extensions/*.md",
-          "guides/*.md",
+          "agent-guides/*.md",
           "how-to/*.md",
           "overview/*.md",
-          "integrations/*.md",
-          "presets/*.md",
           "workflows/*.md",
           "workflow-steps/*.md",
-          "reference/*.md",
-          "install/*.md"
+          "reference/*.md"
         ]
       },
       {
@@ -34,8 +27,7 @@
     "resource": [
       {
         "files": [
-          "images/**",
-          "assets/**"
+          "images/**"
         ]
       },
       {
@@ -79,7 +71,7 @@
       "_enableSearch": true,
       "_disableContribution": false,
       "_gitContribute": {
-        "repo": "https://github.com/github/spec-kit",
+        "repo": "https://github.com/bigsmartben/spec-kit",
         "branch": "main"
       }
     },

@@ -10,6 +10,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 from types import SimpleNamespace
 import weakref
 
@@ -48,6 +49,27 @@ def link(root):
         return path
 
     return create
+
+
+def test_exclusive_lock_blocks_a_second_open_until_release(root):
+    waiting = threading.Event()
+    acquired = threading.Event()
+
+    def acquire():
+        with FileHelper(root) as contender:
+            waiting.set()
+            with contender.exclusive_lock("core.lock"):
+                acquired.set()
+
+    with FileHelper(root) as files, files.exclusive_lock("core.lock"):
+        worker = threading.Thread(target=acquire, daemon=True)
+        worker.start()
+        assert waiting.wait(5)
+        assert not acquired.wait(0.2)
+
+    worker.join(5)
+    assert acquired.is_set()
+    assert not worker.is_alive()
 
 
 @pytest.fixture
@@ -2555,7 +2577,7 @@ def test_windows_readonly_helper_supports_traverse_only_ancestor(root, consumer)
     (project / "victim").write_text("keep")
     (project / ".specify").mkdir()
     (project / ".specify/init-options.json").write_text("{}")
-    (project / ".specify/integration.json").write_text('{"integration": "claude"}')
+    (project / ".specify/core.json").write_text('{"script": "ps"}', encoding="utf-8")
     user = subprocess.check_output(["whoami"], text=True).strip()
     subprocess.run(
         ["icacls", str(ancestor), "/deny", f"{user}:(RD)"],
@@ -2569,9 +2591,8 @@ def test_windows_readonly_helper_supports_traverse_only_ancestor(root, consumer)
                 from specify_cli._file_policy import read_project_options
                 assert read_project_options(project) == {}
             else:
-                from specify_cli.integration_state import try_read_integration_json
-                state, error = try_read_integration_json(project)
-                assert error is None and state is not None and state["integration"] == "claude"
+                from specify_cli.core.install import read_core_state
+                assert read_core_state(project) == {"script": "ps"}
             with pytest.raises(PermissionError):
                 files.delete("victim")
             assert files.read_text("victim") == "keep"

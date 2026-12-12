@@ -63,12 +63,7 @@ def bundled_review(monkeypatch, project_dir):
         )
         engine = WorkflowEngine(project_dir)
         assert engine.validate(definition) == []
-        inputs = (
-            {"spec": "Test feature"}
-            if workflow_id == "speckit"
-            else {"report": "Test bug report", "slug": "test-bug"}
-        )
-        state = engine.execute(definition, inputs={**inputs, "integration": "copilot"})
+        state = engine.execute(definition, inputs={"spec": "Test feature"})
         assert state.status is RunStatus.PAUSED
         assert state.current_step_id == gate_id
         monkeypatch.setattr(

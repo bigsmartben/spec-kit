@@ -14,22 +14,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-# All directories that contain shipped PowerShell scripts.
-_PS1_DIRS = [
-    REPO_ROOT / "scripts" / "powershell",
-    REPO_ROOT / "extensions" / "git" / "scripts" / "powershell",
-    REPO_ROOT / "extensions" / "github" / "scripts" / "powershell",
-]
-
-
-def _collect_ps1_files():
-    """Yield all .ps1 files under the known script directories."""
-    for d in _PS1_DIRS:
-        if d.is_dir():
-            yield from sorted(d.rglob("*.ps1"))
-
-
-_PS1_FILES = list(_collect_ps1_files())
+_PS1_FILES = sorted((REPO_ROOT / "scripts" / "powershell").rglob("*.ps1"))
 
 
 @pytest.mark.parametrize("ps1_file", _PS1_FILES, ids=lambda p: str(p.relative_to(REPO_ROOT)))
@@ -52,4 +37,4 @@ def test_ps1_files_discovered():
     """Sanity check: at least the known script files are found."""
     names = {p.name for p in _PS1_FILES}
     assert "common.ps1" in names
-    assert "initialize-repo.ps1" in names
+    assert "create-new-feature.ps1" in names

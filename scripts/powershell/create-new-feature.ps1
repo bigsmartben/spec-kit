@@ -307,6 +307,9 @@ if (-not $DryRun) {
 
     if ($needsSpec) {
         if ($null -ne $content) {
+            if ($content.Length -gt 0 -and $content[0] -eq [char]0xFEFF) {
+                $content = $content.Substring(1)
+            }
             $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
             [System.IO.File]::WriteAllText($specFile, $content, $utf8NoBom)
         } else {

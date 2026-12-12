@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/github/spec-kit/contracts/step-request.schema.json",
+  "title": "Spec Kit step request",
+  "description": "Work a paused workflow run hands to the Harness. Reported as `request` by `workflow run|resume|complete|next --json`.",
+  "type": "object",
+  "required": ["request_id", "run_id", "step_id", "kind", "attempt"],
+  "properties": {
+    "request_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Single-use id the Harness passes to `workflow complete --request`."
+    },
+    "run_id": {"type": "string", "minLength": 1},
+    "step_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Qualified id of the step that issued the request."
+    },
+    "kind": {"enum": ["command", "prompt"]},
+    "operation": {
+      "type": "string",
+      "description": "Spec Kit command, such as `speckit.tasks`."
+    },
+    "skill": {
+      "type": "string",
+      "description": "Skill that performs the operation, such as `speckit-tasks`."
+    },
+    "args": {"type": "string", "description": "Resolved command arguments."},
+    "prompt": {"type": "string", "description": "Resolved prompt text."},
+    "attempt": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Increments each time a failed step is retried."
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"kind": {"const": "command"}}},
+      "then": {"required": ["operation", "skill", "args"]}
+    },
+    {
+      "if": {"properties": {"kind": {"const": "prompt"}}},
+      "then": {"required": ["prompt"]}
+    }
+  ],
+  "additionalProperties": false
+}

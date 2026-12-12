@@ -14,7 +14,6 @@ import pytest
 from tests.conftest import requires_bash
 from tests.parity_helpers import (
     clean_env,
-    install_composition_stack,
     ps_legacy_stdout_cmd,
     run,
 )
@@ -186,7 +185,7 @@ def _normalize_help_text(text: str) -> str:
 
 
 @requires_bash
-@pytest.mark.parametrize("missing", [False, True], ids=["composed", "missing"])
+@pytest.mark.parametrize("missing", [False, True], ids=["override", "missing"])
 def test_all_variants_resolve_requested_template(
     prereq_repo: Path, missing: bool
 ) -> None:
@@ -194,9 +193,10 @@ def test_all_variants_resolve_requested_template(
     feature = prereq_repo / "specs" / "001-my-feature"
     feature.mkdir(parents=True)
     template_name = "missing-template" if missing else "checklist-template"
-    expected = install_composition_stack(
-        prereq_repo, "checklist-template", "# Checklist\n"
-    )
+    expected = "# Checklist override\n"
+    templates = prereq_repo / ".specify" / "templates" / "overrides"
+    templates.mkdir(parents=True)
+    (templates / "checklist-template.md").write_bytes(expected.encode("utf-8"))
 
     results = [
         _run(
@@ -226,7 +226,7 @@ def test_all_variants_resolve_requested_template(
 
 
 @requires_bash
-@pytest.mark.parametrize("missing", [False, True], ids=["composed", "missing"])
+@pytest.mark.parametrize("missing", [False, True], ids=["override", "missing"])
 def test_all_variants_validate_requested_template_in_text_mode(
     prereq_repo: Path, missing: bool
 ) -> None:
@@ -234,9 +234,9 @@ def test_all_variants_validate_requested_template_in_text_mode(
     feature = prereq_repo / "specs" / "001-my-feature"
     feature.mkdir(parents=True)
     template_name = "missing-template" if missing else "checklist-template"
-    install_composition_stack(
-        prereq_repo, "checklist-template", "# Checklist\n"
-    )
+    templates = prereq_repo / ".specify" / "templates"
+    templates.mkdir(exist_ok=True)
+    (templates / "checklist-template.md").write_text("# Checklist\n", encoding="utf-8")
 
     results = [
         _run(
@@ -704,9 +704,9 @@ def test_contract_prerequisite_diagnostics(
         assert lines[0].startswith(f"ERROR: spec.md {diagnostic} in ")
         assert lines[0].endswith("/specs/001-my-feature")
         guidance = (
-            "Run /speckit.specify first to create the frozen requirement contract."
+            "Run speckit-specify first to create the frozen requirement contract."
             if contract_state == "missing"
-            else "Rerun /speckit.specify to regenerate spec.md."
+            else "Rerun speckit-specify to regenerate spec.md."
         )
         assert lines[1:] == [guidance]
     else:
@@ -728,72 +728,6 @@ def test_python_branch_falls_back_to_feature_dir_basename(prereq_repo: Path) -> 
 
     assert py.returncode == 0, py.stderr
     assert _json_stdout(py)["BRANCH"] == "001-my-feature"
-
-
-class TestGetInvokeSeparatorTolerance:
-    """`get_invoke_separator` must fall back to "." for an unusable
-    `integration.json`, matching its bash and PowerShell twins.
-
-    The bash twin tries jq -> python3 -> awk and keeps its `separator="."`
-    default on any parse failure; the PowerShell twin likewise returns ".".
-    The Python twin instead indexed the parsed value directly, so two shapes
-    escaped its `except (OSError, json.JSONDecodeError)`:
-
-      * a non-mapping top level (`[]`, `"forge"`, `42`, `null`) is valid JSON,
-        so JSONDecodeError never fires and `.get()` raised AttributeError;
-      * a non-UTF-8 file raises UnicodeDecodeError -- a ValueError, not an
-        OSError. Realistic on Windows, where PowerShell 5.1's `Out-File`/`>`
-        default to UTF-16.
-
-    The sibling `read_feature_json_feature_directory` in the same module
-    already guards both.
-    """
-
-    @staticmethod
-    def _load_common():
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location("_speckit_common_py", COMMON_PY)
-        module = importlib.util.module_from_spec(spec)
-        # Register before exec: the module defines @dataclass types, and
-        # dataclasses resolves cls.__module__ through sys.modules.
-        sys.modules[spec.name] = module
-        try:
-            spec.loader.exec_module(module)
-        except Exception:  # pragma: no cover - defensive cleanup
-            sys.modules.pop(spec.name, None)
-            raise
-        return module
-
-    def _repo(self, tmp_path: Path, body: str | bytes) -> Path:
-        (tmp_path / ".specify").mkdir(parents=True, exist_ok=True)
-        target = tmp_path / ".specify" / "integration.json"
-        if isinstance(body, bytes):
-            target.write_bytes(body)
-        else:
-            target.write_text(body, encoding="utf-8")
-        return tmp_path
-
-    @pytest.mark.parametrize(
-        "body", ["[]", '[{"a": 1}]', '"forge"', "42", "true", "null"]
-    )
-    def test_non_mapping_integration_json_falls_back(self, tmp_path: Path, body: str):
-        common = self._load_common()
-        assert common.get_invoke_separator(self._repo(tmp_path, body)) == "."
-
-    def test_non_utf8_integration_json_falls_back(self, tmp_path: Path):
-        common = self._load_common()
-        raw = '{"default_integration": "forge"}'.encode("utf-16")
-        assert common.get_invoke_separator(self._repo(tmp_path, raw)) == "."
-
-    def test_hyphen_separator_is_still_honoured(self, tmp_path: Path):
-        """Regression guard: the real feature must keep working."""
-        common = self._load_common()
-        body = json.dumps({
-            "default_integration": "droid",
-            "integration_settings": {"droid": {"invoke_separator": "-"}},
-        })
-        assert common.get_invoke_separator(self._repo(tmp_path, body)) == "-"
 
 
 @pytest.mark.skipif(

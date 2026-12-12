@@ -4,12 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release (e.g., 0.1.11). Leave empty to auto-increment patch version.'
+        description: 'Version to release (e.g., 2.0.0). Defaults to the version in pyproject.toml without any dev suffix.'
         required: false
         type: string
 
 jobs:
   bump-version:
+    if: github.repository == 'bigsmartben/spec-kit' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -43,24 +44,13 @@ jobs:
             echo "tag=v$VERSION" >> $GITHUB_OUTPUT
             echo "Using manual version: $VERSION"
           else
-            # Auto-increment patch version
-            LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
-            echo "Latest tag: $LATEST_TAG"
-
-            # Extract version number and increment
-            VERSION=$(echo $LATEST_TAG | sed 's/v//')
-            IFS='.' read -ra VERSION_PARTS <<< "$VERSION"
-            MAJOR=${VERSION_PARTS[0]:-0}
-            MINOR=${VERSION_PARTS[1]:-0}
-            PATCH=${VERSION_PARTS[2]:-0}
-
-            # Increment patch version
-            PATCH=$((PATCH + 1))
-            NEW_VERSION="$MAJOR.$MINOR.$PATCH"
-
-            echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
-            echo "tag=v$NEW_VERSION" >> $GITHUB_OUTPUT
-            echo "Auto-incremented version: $NEW_VERSION"
+            VERSION=$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)(\.dev[0-9]+)?"$/\1/p' pyproject.toml)
+            if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Error: Cannot determine release version from pyproject.toml"
+              exit 1
+            fi
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+            echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Check if tag already exists
@@ -83,7 +73,9 @@ jobs:
 
       - name: Update CHANGELOG.md
         run: |
-          if [ -f "CHANGELOG.md" ]; then
+          if grep -Fq "## [${{ steps.version.outputs.version }}]" CHANGELOG.md; then
+            echo "Changelog already records this release"
+          elif [ -f "CHANGELOG.md" ]; then
             DATE=$(date +%Y-%m-%d)
 
             # Get the previous tag by sorting all version tags numerically

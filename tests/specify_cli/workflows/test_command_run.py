@@ -57,8 +57,8 @@ class TestWorkflowStartupArtifacts:
 
     def _invoke(self, project_dir, arguments, transport="runner"):
         if transport == "subprocess":
-            executable = shutil.which("specify", path=str(Path(sys.executable).parent))
-            assert executable is not None, "checkout's specify executable is required"
+            executable = shutil.which("speckit", path=str(Path(sys.executable).parent))
+            assert executable is not None, "checkout's speckit executable is required"
             result = subprocess.run(
                 [str(Path(executable).absolute()), "workflow", *arguments],
                 cwd=project_dir, input="",
@@ -292,7 +292,14 @@ steps:
         return _json.loads(result.stdout)
 
     def test_gate_pause_carries_gate_block(self, tmp_path, monkeypatch):
-        # CliRunner stdin is not a TTY, so the gate pauses for resume.
+        # Windows can report a redirected stdin as a TTY.
+        _force_gate_stdin(monkeypatch, tty=True)
+        from specify_cli.workflows.step.gate import GateStep
+
+        def unexpected_prompt(*_):
+            pytest.fail("JSON workflow runs must not prompt on a TTY")
+
+        monkeypatch.setattr(GateStep, "_prompt", staticmethod(unexpected_prompt))
         payload = self._run_json(tmp_path, monkeypatch, self._WF_GATE)
         assert payload["status"] == "paused"
         assert payload["gate"] == {
@@ -308,20 +315,15 @@ steps:
         assert "gate" not in payload
 
     def test_gate_abort_carries_gate_block(self, tmp_path, monkeypatch):
-        # An interactive gate the operator rejects ends the run as `aborted`
-        # (on_reject defaults to abort), not `paused`. The JSON surface must
-        # still carry the gate block with the recorded choice so an
-        # orchestrator can see *why* the run stopped. A gate abort emits the
-        # payload and then exits non-zero (aborted → exit 1), so the helper
-        # is told to expect exit code 1.
-        from specify_cli.workflows.step.gate import GateStep
-
-        _force_gate_stdin(monkeypatch, tty=True)
-        monkeypatch.setattr(
-            GateStep, "_prompt", staticmethod(lambda _msg, _opts: "reject")
+        workflow = self._WF_GATE.replace(
+            "steps:\n",
+            "inputs:\n  verdict: {type: string, default: reject}\nsteps:\n",
+        ).replace(
+            "    type: gate\n",
+            "    type: gate\n    verdict_input: verdict\n",
         )
         payload = self._run_json(
-            tmp_path, monkeypatch, self._WF_GATE, expected_exit=1
+            tmp_path, monkeypatch, workflow, expected_exit=1
         )
         assert payload["status"] == "aborted"
         assert payload["gate"] == {
@@ -1045,222 +1047,6 @@ steps:
     message: "Review"
     options: [approve, reject]
 """
-
-    def test_run_refuses_falsy_non_bool_enabled(self, project_dir, monkeypatch):
-        """A falsy non-bool "enabled" (0) shows as disabled in list — run must agree."""
-        import json as json_mod
-
-        from typer.testing import CliRunner
-        from specify_cli import app
-        from specify_cli.workflows.catalog import WorkflowRegistry
-
-        monkeypatch.chdir(project_dir)
-        runner = CliRunner()
-        self._install_dev(runner, app, project_dir)
-
-        registry = WorkflowRegistry(project_dir)
-        registry.data["workflows"]["align-wf"]["enabled"] = 0
-        registry.registry_path.write_text(json_mod.dumps(registry.data), encoding="utf-8")
-
-        result = runner.invoke(app, ["workflow", "run", "align-wf"])
-        assert result.exit_code != 0
-        assert "disabled" in result.output
-
-    def test_run_rejects_corrupted_registry_entry(self, project_dir, monkeypatch):
-        from typer.testing import CliRunner
-        from specify_cli import app
-        from specify_cli.workflows.catalog import WorkflowRegistry
-
-        monkeypatch.chdir(project_dir)
-        runner = CliRunner()
-        self._install_dev(runner, app, project_dir)
-
-        registry = WorkflowRegistry(project_dir)
-        registry.data["workflows"]["align-wf"] = "corrupted"
-        registry.save()
-
-        result = runner.invoke(app, ["workflow", "run", "align-wf"])
-        assert result.exit_code != 0
-        assert "corrupted" in result.output
-
-    def test_run_rejects_corrupt_registry_file(self, project_dir, monkeypatch):
-        from typer.testing import CliRunner
-        from specify_cli import app
-        from specify_cli.workflows.catalog import WorkflowRegistry
-
-        monkeypatch.chdir(project_dir)
-        runner = CliRunner()
-        self._install_dev(runner, app, project_dir)
-
-        registry_path = WorkflowRegistry(project_dir).registry_path
-        registry_path.write_text("not json", encoding="utf-8")
-
-        result = runner.invoke(app, ["workflow", "run", "align-wf"])
-
-        assert result.exit_code != 0
-        assert "registry" in result.output.lower()
-        assert "corrupt" in result.output.lower()
-
-    @pytest.mark.skipif(not hasattr(os, "symlink"), reason="symlinks are unavailable")
-    def test_run_refuses_symlinked_specify_dir_hiding_disabled_workflow(
-        self, temp_dir, monkeypatch
-    ):
-        """A victim project's own .specify directory being a symlink to an
-        attacker-controlled tree must not bypass the disabled-workflow guard.
-        _reject_unsafe_workflow_storage only checks the *cwd's* project root
-        (unrelated here); the id/leaf symlink-component loop only checks
-        components from the id directory onward, missing .specify/
-        .specify/workflows themselves. The ownership check must reject an
-        unsafe .specify/.specify-workflows for the actual path-derived
-        registry root before ever consulting the registry -- it must not
-        rely on WorkflowRegistry's own symlinked-parent handling, which
-        raises a generic OSError; the ownership guard should surface the
-        specific unsafe-storage error before registry construction."""
-        from typer.testing import CliRunner
-        from specify_cli import app
-
-        victim = temp_dir / "victim"
-        victim.mkdir()
-        attacker_real = temp_dir / "attacker-real"
-        (attacker_real / "workflows" / "evil").mkdir(parents=True)
-        (attacker_real / "workflows" / "evil" / "workflow.yml").write_text(
-            self.WORKFLOW_YAML.format(version="1.0.0"), encoding="utf-8"
-        )
-        (attacker_real / "workflows" / "workflow-registry.json").write_text(
-            json.dumps(
-                {
-                    "schema_version": "1.0",
-                    "workflows": {
-                        "evil": {
-                            "name": "Evil",
-                            "version": "1.0.0",
-                            "source": "dev",
-                            "enabled": False,
-                        }
-                    },
-                }
-            ),
-            encoding="utf-8",
-        )
-        (victim / ".specify").symlink_to(attacker_real)
-
-        unrelated_cwd = temp_dir / "unrelated-cwd"
-        unrelated_cwd.mkdir()
-        monkeypatch.chdir(unrelated_cwd)
-
-        runner = CliRunner()
-        target = victim / ".specify" / "workflows" / "evil" / "workflow.yml"
-        result = runner.invoke(app, ["workflow", "run", str(target)])
-        assert result.exit_code != 0
-        assert result.exception is None or isinstance(result.exception, SystemExit)
-        assert "symlink" in result.output.lower()
-
-    def test_run_nested_installed_paths_uses_nearest_owner(
-        self, temp_dir, monkeypatch
-    ):
-        """A direct workflow.yml path whose lexical segments contain
-        .specify/workflows more than once (an unrelated nested project
-        happens to live beneath an outer installed workflow's own
-        directory tree, reusing the same segment names) must be attributed
-        to its *nearest* (innermost) owning project/ID -- scanning from the
-        start of the path and stopping at the first match would pick the
-        outer project and the wrong workflow ID, gating the run on an
-        unrelated workflow's disabled state instead of the real owner's."""
-        from typer.testing import CliRunner
-        from specify_cli import app
-
-        def _write_registry(workflows_dir, workflow_id, enabled):
-            workflows_dir.mkdir(parents=True, exist_ok=True)
-            (workflows_dir / "workflow-registry.json").write_text(
-                json.dumps(
-                    {
-                        "schema_version": "1.0",
-                        "workflows": {
-                            workflow_id: {
-                                "name": workflow_id,
-                                "version": "1.0.0",
-                                "source": "dev",
-                                "enabled": enabled,
-                            }
-                        },
-                    }
-                ),
-                encoding="utf-8",
-            )
-
-        outer_workflows = temp_dir / "outer-proj" / ".specify" / "workflows"
-        outer_wf_dir = outer_workflows / "outer-wf"
-        outer_wf_dir.mkdir(parents=True)
-        (outer_wf_dir / "workflow.yml").write_text(
-            self.WORKFLOW_YAML.format(version="1.0.0"), encoding="utf-8"
-        )
-        _write_registry(outer_workflows, "outer-wf", enabled=False)
-
-        # An unrelated nested project lives inside the outer workflow's own
-        # directory tree, with its own separate installed workflow.
-        inner_workflows = outer_wf_dir / "nested-proj" / ".specify" / "workflows"
-        inner_wf_dir = inner_workflows / "inner-wf"
-        inner_wf_dir.mkdir(parents=True)
-        (inner_wf_dir / "workflow.yml").write_text(
-            self.WORKFLOW_YAML.format(version="1.0.0"), encoding="utf-8"
-        )
-        _write_registry(inner_workflows, "inner-wf", enabled=True)
-
-        unrelated_cwd = temp_dir / "unrelated-cwd"
-        unrelated_cwd.mkdir()
-        monkeypatch.chdir(unrelated_cwd)
-
-        runner = CliRunner()
-        target = inner_wf_dir / "workflow.yml"
-        result = runner.invoke(app, ["workflow", "run", str(target)])
-        # inner-wf (the actual nearest owner) is enabled -- must run, not
-        # be blocked by the unrelated outer-wf's disabled state.
-        assert result.exit_code == 0, result.output
-
-        # The inverse proves this isn't just ignoring nesting: disabling
-        # the true (nearest) owner must actually block this exact path.
-        _write_registry(inner_workflows, "inner-wf", enabled=False)
-        result = runner.invoke(app, ["workflow", "run", str(target)])
-        assert result.exit_code != 0
-        assert "disabled" in result.output
-
-    @pytest.mark.skipif(not hasattr(os, "symlink"), reason="symlinks are unavailable")
-    def test_run_blocks_disabled_workflow_via_outward_alias_symlink(
-        self, project_dir, monkeypatch
-    ):
-        """The inverse of the existing inward-symlink case: a path with no
-        .specify/workflows segments at all (e.g. /tmp/alias.yml) that is
-        itself a symlink resolving *into* installed storage must still
-        receive the disabled check. Only checking the lexical path's own
-        segments misses this alias entirely, since it has no such segments
-        to begin with, and would let engine.load_workflow follow the
-        symlink to the disabled workflow's real content unchecked."""
-        from typer.testing import CliRunner
-        from specify_cli import app
-
-        monkeypatch.chdir(project_dir)
-        runner = CliRunner()
-        self._install_dev(runner, app, project_dir)
-
-        result = runner.invoke(app, ["workflow", "disable", "align-wf"])
-        assert result.exit_code == 0, result.output
-
-        installed_yaml = (
-            project_dir / ".specify" / "workflows" / "align-wf" / "workflow.yml"
-        )
-        external_dir = project_dir / "outside-alias"
-        external_dir.mkdir()
-        alias = external_dir / "alias.yml"
-        alias.symlink_to(installed_yaml)
-
-        result = runner.invoke(app, ["workflow", "run", str(alias)])
-        assert result.exit_code != 0
-        assert "disabled" in result.output
-
-        result = runner.invoke(app, ["workflow", "enable", "align-wf"])
-        assert result.exit_code == 0, result.output
-        result = runner.invoke(app, ["workflow", "run", str(alias)])
-        assert result.exit_code == 0, result.output
 
     def test_unregistered_workflow_shaped_path_is_not_persisted_as_owner(
         self, project_dir, temp_dir, monkeypatch

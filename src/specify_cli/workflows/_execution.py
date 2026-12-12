@@ -14,8 +14,6 @@ from typing import Any
 
 import yaml
 
-from specify_cli.integrations._capture import cancel_captures
-
 from .base import StepContext, StepResult, StepStatus
 from .composition import (
     CallError,
@@ -25,6 +23,7 @@ from .composition import (
     validate_runtime_call,
 )
 from .expressions import evaluate_condition, evaluate_expression
+from .handoff import HANDOFF_KEY, HANDOFF_STEP_TYPES, handoff_state
 
 HALTING = {"paused", "failed", "aborted"}
 EXECUTION_VERSION = 2
@@ -370,7 +369,7 @@ def scope_summaries(tree, run_status="running"):
     return summaries
 
 
-def child_context_for_call(parent, binding, definition):
+def child_context_for_call(parent, binding):
     """Create the private context for one bound workflow call."""
     return StepContext(
         inputs=binding["inputs"],
@@ -379,11 +378,7 @@ def child_context_for_call(parent, binding, definition):
         is_resume=parent.is_resume,
         inside_fan_out=parent.inside_fan_out,
         workflow_dir=binding["workflow_dir"],
-        default_integration=definition.default_integration,
-        default_model=definition.default_model,
-        default_options=definition.default_options,
-        default_reasoning_effort=definition.default_reasoning_effort,
-        default_context_size=definition.default_context_size,
+        allow_gate_prompt=parent.allow_gate_prompt,
     )
 
 
@@ -407,28 +402,11 @@ def result_view(node):
     return result
 
 
-def _shutdown_workers(
-    pool: ThreadPoolExecutor, pending: Any, *, interrupted: bool
-) -> None:
-    """Cancel *pending* fan-out futures and wait for the running workers.
-
-    Ctrl+C raises ``KeyboardInterrupt`` in this thread only, and captured CLIs
-    run in their own session or job, so a worker's capture would run on while
-    the pool waits for it. After an interruption, before the wait or during
-    it, the workers' captures are killed and the wait is repeated.
-    """
-    for future in list(pending):
+def _shutdown_workers(pool: ThreadPoolExecutor, pending: Any) -> None:
+    """Cancel queued fan-out work and wait for running workers."""
+    for future in pending:
         future.cancel()
-    if not interrupted:
-        try:
-            pool.shutdown(wait=True)
-            return
-        except KeyboardInterrupt:
-            with cancel_captures():
-                pool.shutdown(wait=True)
-            raise
-    with cancel_captures():
-        pool.shutdown(wait=True)
+    pool.shutdown(wait=True)
 
 
 @dataclass(frozen=True)
@@ -457,9 +435,11 @@ class MissingImplementation:
 
 
 class Execution:
-    def __init__(self, engine, state, registry, *, rebind=False):
+    def __init__(self, engine, state, registry, *, rebind=False, handoff=None):
         self.engine, self.state, self.registry = engine, state, registry
         self.rebind = rebind
+        # A validated Harness outcome for the run's pending step request.
+        self.handoff = handoff
 
     def project(self, context, name, result, *, public, qualified):
         """Apply an occurrence result to its local and public views."""
@@ -711,6 +691,11 @@ class Execution:
                 # The node keeps its result so resume can retry after reinstalling.
                 error = unknown_step_error(kind)
                 return MissingImplementation(error)
+            if kind in HANDOFF_STEP_TYPES:
+                handoff, consumed = handoff_state(node, qualified, self.handoff)
+                if consumed:
+                    self.handoff = None
+                config = {**config, HANDOFF_KEY: handoff}
             result = impl.execute(config, context)
             expansion = {}
             if kind == "fan-out":
@@ -728,7 +713,7 @@ class Execution:
                     if template
                     else []
                 )
-            data = self.record(config, result, context)
+            data = self.record(config, result)
             if not children:
                 if kind == "fan-out":
                     result.output = {**result.output, "results": []}
@@ -776,34 +761,22 @@ class Execution:
         return SubtreeResult(outcome, error, outputs if kind == "fan-out" else None)
 
     @staticmethod
-    def record(config, result, context):
+    def record(config, result):
         output = result.output
         data = {
             "type": config.get("type", "command"),
-            "integration": output.get("integration")
-            or config.get("integration")
-            or context.default_integration,
-            "model": output.get("model")
-            or config.get("model")
-            or context.default_model,
-            "options": output.get("options") or config.get("options", {}),
             "input": output.get("input") or config.get("input", {}),
             "output": output,
             "status": result.status.value,
             "error": result.error,
         }
         if config.get("type") == "workflow":
-            # A call result exposes neither caller defaults nor private inputs (4.3).
-            data.update(integration=None, model=None, options={}, input={})
-        if data["type"] == "command" and "integration_args" in output:
-            data.update(
-                integration_args=output["integration_args"],
-                integration_options=output["integration_options"],
-            )
+            # A call result does not expose the child's private inputs.
+            data["input"] = {}
         return data
 
     def finish(self, occurrence, result):
-        config, context = occurrence.config, occurrence.context
+        config = occurrence.config
         if isinstance(result, SubtreeResult):
             self.transition(
                 "settle", occurrence,
@@ -825,7 +798,7 @@ class Execution:
         self.transition(
             "finish", occurrence,
             {
-                "result": self.record(config, result, context),
+                "result": self.record(config, result),
                 "outcome": outcome,
                 "error": result.error,
             },
@@ -873,7 +846,7 @@ class Execution:
                 )
                 binding = {**binding, "inputs": inputs}
                 self.transition("rebind", occurrence, {"binding": binding})
-        child_context = child_context_for_call(context, binding, definition)
+        child_context = child_context_for_call(context, binding)
         outcome, error = self.run(
             node["children"][0],
             child_context,
@@ -981,7 +954,6 @@ class Execution:
 
         pool = ThreadPoolExecutor(max_workers=workers)
         futures = {}
-        interrupted = False
         try:
             futures.update(
                 (i, pool.submit(run_item_guarded, i)) for i in range(workers)
@@ -994,10 +966,6 @@ class Execution:
                 following = index + workers
                 if following < len(items) and not halted.is_set():
                     futures[following] = pool.submit(run_item_guarded, following)
-        except KeyboardInterrupt:
-            # Anywhere in submission or collection, not only in result().
-            interrupted = True
-            raise
         finally:
-            _shutdown_workers(pool, futures.values(), interrupted=interrupted)
+            _shutdown_workers(pool, futures.values())
         return "completed", None, results

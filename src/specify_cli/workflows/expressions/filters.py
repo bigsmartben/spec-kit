@@ -287,35 +287,6 @@ class FilterSpec:
     usage: str = ""
 
 
-# Largest number of explicit arguments a custom filter may accept. Manifests and
-# registry records are untrusted, and usage text is built per argument.
-MAX_FILTER_ARGS = 16
-
-ARG_BOUNDS_RULE = f"integers with 0 <= min_args <= max_args <= {MAX_FILTER_ARGS}"
-
-
-def valid_arg_bounds(min_args: Any, max_args: Any) -> bool:
-    """Whether *min_args*/*max_args* are acceptable custom-filter argument bounds."""
-    return (
-        not isinstance(min_args, bool) and not isinstance(max_args, bool)
-        and isinstance(min_args, int) and isinstance(max_args, int)
-        and 0 <= min_args <= max_args <= MAX_FILTER_ARGS
-    )
-
-
-def format_filter_usage(name: str, min_args: int, max_args: int) -> str:
-    """Return generic usage text for a filter's argument bounds."""
-    if min_args == max_args == 0:
-        return name
-    if min_args == 0 and max_args == 1:
-        return f"{name} or {name}('x')"
-    if min_args == max_args == 1:
-        return f"{name}('arg1')"
-    args = ", ".join(f"arg{i}" for i in range(1, max_args + 1))
-    call = f"{name}({args})"
-    return f"{name} or {call}" if min_args == 0 else call
-
-
 def call_form_ok(spec: FilterSpec, arg_count: int, has_parens: bool) -> bool:
     """Whether a call with *arg_count* arguments is valid for *spec*.
 
@@ -329,7 +300,7 @@ def call_form_ok(spec: FilterSpec, arg_count: int, has_parens: bool) -> bool:
     return spec.min_args == 0
 
 
-FILTER_TABLE: dict[str, FilterSpec] = {
+FILTER_TABLE: Mapping[str, FilterSpec] = MappingProxyType({
     "default": FilterSpec(_filter_default, 0, 1, "default or default('x')"),
     "join": FilterSpec(_filter_join, 1, 1, "join('sep')"),
     "map": FilterSpec(_filter_map, 1, 1, "map('attr')"),
@@ -340,65 +311,19 @@ FILTER_TABLE: dict[str, FilterSpec] = {
     "lower": FilterSpec(_filter_lower, 0, 0, "lower"),
     "length": FilterSpec(_filter_length, 0, 0, "length"),
     "to_json": FilterSpec(_filter_to_json, 0, 0, "to_json"),
-}
+})
 
-BUILTIN_FILTERS: Mapping[str, FilterSpec] = MappingProxyType(dict(FILTER_TABLE))
-_REGISTERED_FILTERS: tuple[str, ...] = tuple(BUILTIN_FILTERS)
+
+_REGISTERED_FILTERS = tuple(FILTER_TABLE)
 
 
 def _expected_filters() -> str:
-    """Build the expected-filter diagnostic from the live registry."""
+    """Build the expected-filter diagnostic from the built-in table."""
     usages = [
-        spec.usage or format_filter_usage(name, spec.min_args, spec.max_args)
-        for name, spec in FILTER_TABLE.items()
+        spec.usage for spec in FILTER_TABLE.values()
     ]
     if not usages:
         return "expected one of no filters"
     if len(usages) == 1:
         return f"expected one of {usages[0]}"
     return "expected one of " + ", ".join(usages[:-1]) + ", or " + usages[-1]
-
-
-def register_custom_filter(
-    name: str, function: Callable[..., Any], min_args: int = 0, max_args: int = 0
-) -> None:
-    """Register a project function in the process-local filter table."""
-    import re
-
-    if not isinstance(name, str) or re.fullmatch(r"[a-z_][a-z0-9_]*", name) is None:
-        raise ValueError(
-            f"Invalid custom filter name {name!r}: expected a lowercase identifier"
-        )
-    if name in BUILTIN_FILTERS:
-        raise KeyError(f"Filter '{name}' is a built-in filter")
-    if name in FILTER_TABLE:
-        raise KeyError(f"Filter '{name}' is already registered")
-    if not callable(function):
-        raise TypeError(f"Custom filter '{name}' handler must be callable")
-    if not valid_arg_bounds(min_args, max_args):
-        raise ValueError(
-            f"Invalid argument bounds for custom filter '{name}': expected {ARG_BOUNDS_RULE}"
-        )
-
-    def normalized(value: Any, *args: Any) -> Any:
-        try:
-            return function(value, *args)
-        except Exception as exc:  # noqa: BLE001 - custom code boundary
-            raise ValueError(f"{name}: {exc}") from exc
-
-    FILTER_TABLE[name] = FilterSpec(
-        normalized, min_args, max_args,
-        format_filter_usage(name, min_args, max_args),
-    )
-
-
-def unregister_custom_filter(name: str) -> None:
-    """Remove one project filter when a package registration is rolled back."""
-    if name not in BUILTIN_FILTERS:
-        FILTER_TABLE.pop(name, None)
-
-
-def unregister_custom_filters() -> None:
-    """Restore the built-in filter table."""
-    for name in tuple(FILTER_TABLE):
-        unregister_custom_filter(name)

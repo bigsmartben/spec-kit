@@ -13,32 +13,7 @@ Steps can reference inputs and previous step outputs using `{{ expression }}` sy
 
 Available filters: `default`, `join`, `contains`, `map`, `from_json`, `to_json`, `upper`, `lower`, `split`, `length`.
 
-## Custom filters (Workflow Functions)
-
-Projects can install Python callables as pipe filters. See
-[Workflow functions](functions.md) for package and CLI details.
-
-```yaml
-# After installing a package that exports trim:
-message: "{{ inputs.message | trim | upper }}"
-```
-
-A function receives the piped value followed by the explicit filter
-arguments. Manifest `min_args` and `max_args` bounds are enforced when the
-expression is evaluated. Filter names and argument counts in wrapped
-`{{ ... }}` expressions are not checked during workflow validation. Bare form is available for zero-minimum functions;
-parenthesized calls contain one or more arguments. Function names share a flat
-namespace with built-in filters and other installed packages. Collisions are
-errors and built-ins are never shadowed.
-
-Function packages contain executable Python and are imported before workflow
-validation. Review package source before installing it. Handlers should be
-stateless and thread-safe because fan-out can evaluate filters concurrently.
-Function failures use the normal expression-error path, with the function name
-prefixed to the exception; return values use the existing expression consumer
-rules rather than a separate function-specific type contract. As with other
-workflow side effects, an interruption before a resume checkpoint can repeat a
-handler, so resume is at-least-once.
+Core only supports these built-in filters.
 
 ## Syntax
 
@@ -114,7 +89,7 @@ Expressions are resolved by **plain string substitution** — the value of `{{ .
 If an interpolated value can contain characters like `;`, `|`, `&`, `$( )`, backticks, or quotes, it can change or extend the command that actually runs. This matters most when the value is not fully under the workflow author's control:
 
 - **Workflow `inputs.*`** — supplied by whoever runs the workflow.
-- **A prior step's output**, e.g. `{{ steps.tasks.output.stdout }}` — for a `command` or `prompt` step with [`capture: true`](../workflow-steps/types.md#capturing-command-and-prompt-output) this is **text produced by the AI agent**, which can in turn be influenced by files, tickets, or web content the agent read. Treat agent output as untrusted when it flows into a `shell` step.
+- **A prior step's output** — treat any [Harness result](../workflow-steps/types.md#harness-steps) as untrusted when it flows into a `shell` step.
 
 There is **no shell-escaping filter** in the expression language and **no sandbox** around a `shell` step. Prefer [`strict: true`](../workflow-steps/types.md#shell-step) with `env` bindings to keep dynamic values out of shell source. Strict mode does not sanitise data, inspect commands, or prevent an authored script from interpreting data as code. Do not use `eval`, build another `sh -c` command from a variable, or pass untrusted values through shell startup variables such as `BASH_ENV`. On Windows, `cmd.exe` expansion of `%VALUE%` can introduce shell syntax; read untrusted values inside a program instead. On POSIX, quote variable expansions and use the target program's argument validation or `--` where appropriate to prevent option injection.
 
@@ -188,4 +163,4 @@ A single expression (`{{ expr }}` by itself) returns its value without string co
 
 - [Workflow step reference](../workflow-steps/types.md)
 - [Shell environment bindings](../workflow-steps/types.md#shell-step-environment-variables)
-- [Input types](api.md#input-types)
+- [Authoring workflows](developing.md)

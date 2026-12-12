@@ -9,8 +9,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from specify_cli.workflows.catalog import WorkflowRegistry
-from tests.specify_cli.workflows import helpers
 
 
 def _invoke(project_dir, args):
@@ -45,7 +43,6 @@ def _install(project_dir, workflow_id, body):
     wf_dir = project_dir / ".specify" / "workflows" / workflow_id
     wf_dir.mkdir(parents=True, exist_ok=True)
     (wf_dir / "workflow.yml").write_text(body, encoding="utf-8")
-    WorkflowRegistry(project_dir).add(workflow_id, {"enabled": True})
 
 
 def _snapshot(project_dir, run_id) -> Path:
@@ -339,31 +336,10 @@ steps:
         run = json.loads(
             _invoke(project_dir, ["workflow", "run", "gate-wf", "--json"]).stdout
         )
-        removed = _invoke(project_dir, ["workflow", "remove", "gate-wf"])
-        assert removed.exit_code == 0, removed.output
+        (project_dir / ".specify" / "workflows" / "gate-wf" / "workflow.yml").unlink()
         result = _definition(project_dir, run["run_id"])
         assert result.exit_code == 0, result.output
         assert json.loads(result.stdout)["definition"]["workflow"]["id"] == "gate-wf"
-
-    def test_overlay_applied(self, project_dir):
-        _install(project_dir, "gate-wf", GATE_WF)
-        helpers.write_overlay(
-            project_dir, "gate-wf", "ov1", {
-                "id": "ov1",
-                "extends": "gate-wf",
-                "priority": 10,
-                "edits": [{
-                    "operation": "insert_after",
-                    "anchor": "approve",
-                    "step": {"id": "added", "type": "shell", "run": "echo added"},
-                }],
-            },
-        )
-        run = json.loads(
-            _invoke(project_dir, ["workflow", "run", "gate-wf", "--json"]).stdout
-        )
-        steps = json.loads(_definition(project_dir, run["run_id"]).stdout)["definition"]["steps"]
-        assert [s["id"] for s in steps] == ["approve", "added", "after"]
 
 
 class TestContract:
@@ -602,8 +578,7 @@ class TestComposition:
         child = project_dir / ".specify" / "workflows" / "child" / "workflow.yml"
         child.write_text(CHILD.replace("message: Review", "message: Changed"), encoding="utf-8")
         assert _definition(project_dir, run["run_id"]).stdout == before
-        removed = _invoke(project_dir, ["workflow", "remove", "child"])
-        assert removed.exit_code == 0, removed.output
+        (project_dir / ".specify" / "workflows" / "child" / "workflow.yml").unlink()
         after = _definition(project_dir, run["run_id"])
         assert after.exit_code == 0, after.output
         assert after.stdout == before
@@ -640,7 +615,7 @@ class TestComposition:
             project_dir,
             "child",
             "workflow: {id: child, name: Child}\n"
-            "steps: [{id: noop, type: shell, run: 'true'}]\n",
+            "steps: [{id: noop, type: shell, run: 'echo done'}]\n",
         )
         parent = (
             "workflow: {id: parent, name: Parent}\n"
@@ -659,7 +634,7 @@ class TestComposition:
             project_dir,
             "child",
             "workflow: {id: child, name: Child}\n"
-            "steps: [{id: noop, type: shell, run: 'true'}]\n",
+            "steps: [{id: noop, type: shell, run: 'echo done'}]\n",
         )
         parent = (
             "workflow: {id: parent, name: Parent}\n"
@@ -672,21 +647,6 @@ class TestComposition:
         paths = [s["scope_path"] for s in payload["workflow_scopes"]]
         assert paths == [["loop", "0", "call"], ["loop", "1", "call"]]
         assert paths == [s["scope_path"] for s in _status(project_dir, run["run_id"])["workflow_scopes"]]
-
-    def test_overlaid_callee(self, project_dir):
-        _install(project_dir, "child", CHILD)
-        helpers.write_overlay(
-            project_dir, "child", "ov1", {
-                "id": "ov1", "extends": "child", "priority": 10,
-                "edits": [{
-                    "operation": "insert_before", "anchor": "review",
-                    "step": {"id": "prep", "type": "shell", "run": "echo prep"},
-                }],
-            },
-        )
-        run = _run(project_dir, PARENT, "parent")
-        [scope] = json.loads(_definition(project_dir, run["run_id"]).stdout)["workflow_scopes"]
-        assert [s["id"] for s in scope["definition"]["steps"]] == ["prep", "review"]
 
     def test_legacy_run_without_execution_tree(self, project_dir):
         run = self._call_run(project_dir)
@@ -713,7 +673,12 @@ class TestNegative:
         runs_dir = project_dir / ".specify" / "workflows" / "runs"
         runs_dir.mkdir(parents=True)
         runs_dir.rmdir()
-        runs_dir.symlink_to(tmp_path, target_is_directory=True)
+        try:
+            runs_dir.symlink_to(tmp_path, target_is_directory=True)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 1314:
+                raise
+            pytest.skip(f"Symlink privilege unavailable: {exc}")
         result = _definition(project_dir, "run")
         _assert_json_error(result, "Refusing to use symlinked .specify/workflows/runs path")
 

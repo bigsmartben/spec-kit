@@ -1,40 +1,26 @@
-"""Command handler for ``specify workflow list``."""
-
-from __future__ import annotations
+"""Command handler for ``speckit workflow list``."""
 
 from . import _commands as cli
-from . import _operation_list as operation
+from ._operation_list import list_workflows
 
 
 @cli.workflow_app.command("list")
 def workflow_list():
-    """List installed workflows."""
+    """List local workflows in this project."""
     project_root = cli._require_specify_project()
     try:
-        result = operation.list_workflows(operation.WorkflowListRequest(project_root))
-    except operation.WorkflowListError as exc:
-        cli.console.print(f"[red]Error:[/red] {cli._escape_markup(str(exc))}")
+        definitions, warnings = list_workflows(project_root)
+    except (OSError, ValueError) as exc:
+        cli.err_console.print(f"[red]Error:[/red] {cli._escape_markup(str(exc))}")
         raise cli.typer.Exit(1) from exc
-
-    if not result.items:
-        cli.console.print("[yellow]No workflows installed.[/yellow]")
-        cli.console.print("\nInstall a workflow with:")
-        cli.console.print("  [cyan]specify workflow add <workflow-id>[/cyan]")
+    for warning in warnings:
+        cli.err_console.print(f"[yellow]Warning:[/yellow] {cli._escape_markup(warning)}")
+    if not definitions:
+        cli.console.print("[yellow]No local workflows. Run speckit-init to install Core.[/yellow]")
         return
-
-    cli.console.print("\n[bold cyan]Installed Workflows:[/bold cyan]\n")
-    for item in result.items:
-        if isinstance(item, operation.WorkflowListWarning):
-            cli.console.print(
-                f"  [yellow]Warning:[/yellow] {cli._escape_markup(item.message)}\n"
-            )
-            continue
-        safe_id = cli._escape_markup(item.id)
-        marker = "" if item.enabled else " [red]\\[disabled][/red]"
-        name = cli._escape_markup(item.name)
-        version = cli._escape_markup(item.version)
-        cli.console.print(f"  [bold]{name}[/bold] ({safe_id}) v{version}{marker}")
-        desc = item.description
-        if desc:
-            cli.console.print(f"    {cli._escape_markup(str(desc))}")
-        cli.console.print()
+    cli.console.print("[bold cyan]Local Workflows:[/bold cyan]")
+    for definition in definitions:
+        name = cli._escape_markup(str(definition.name))
+        workflow_id = cli._escape_markup(definition.id)
+        version = cli._escape_markup(str(definition.version))
+        cli.console.print(f"  [bold]{name}[/bold] ({workflow_id}) v{version}")

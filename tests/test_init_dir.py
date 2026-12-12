@@ -9,7 +9,6 @@ cwd or the git toplevel.
 See proposals/monorepo-support and github/spec-kit discussion #2834.
 """
 
-import json
 import os
 import re
 import shutil
@@ -23,9 +22,6 @@ from tests.conftest import requires_bash
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 COMMON_SH = PROJECT_ROOT / "scripts" / "bash" / "common.sh"
 COMMON_PS = PROJECT_ROOT / "scripts" / "powershell" / "common.ps1"
-GIT_CREATE_FEATURE_SH = (
-    PROJECT_ROOT / "extensions" / "git" / "scripts" / "bash" / "create-new-feature-branch.sh"
-)
 
 HAS_PWSH = shutil.which("pwsh") is not None
 _POWERSHELL = shutil.which("powershell.exe") or shutil.which("powershell")
@@ -289,63 +285,6 @@ def test_file_path_errors_no_fallback(tmp_path: Path) -> None:
     assert _bash_path(web) not in result.stdout
 
 
-# ── Bash: bundled Git extension entrypoint ──────────────────────────────────
-
-
-def _bash_git_create(
-    args: list[str], cwd: Path, env: dict[str, str]
-) -> subprocess.CompletedProcess:
-    """Run the bundled git extension's create-new-feature-branch.sh (the real
-    /speckit.specify before_specify entrypoint)."""
-    return subprocess.run(
-        ["bash", str(GIT_CREATE_FEATURE_SH), *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-
-
-def _json_line(stdout: str) -> dict | None:
-    for line in stdout.splitlines():
-        line = line.strip()
-        if line.startswith("{"):
-            return json.loads(line)
-    return None
-
-
-@requires_bash
-def test_git_ext_create_feature_numbers_from_target(tmp_path: Path) -> None:
-    """P8: the git extension's feature creation numbers from the SPECIFY_INIT_DIR
-    project, not the cwd project."""
-    (tmp_path / "specs" / "008-cwd").mkdir(parents=True)  # cwd project's specs
-    web = _make_project(tmp_path, "web")
-    (web / ".specify" / "templates").mkdir(parents=True, exist_ok=True)
-    (web / ".specify" / "templates" / "spec-template.md").write_text("# Spec: [FEATURE]\n")
-    (web / "specs" / "005-existing").mkdir(parents=True)
-
-    env = {**_clean_env(), "SPECIFY_INIT_DIR": str(web)}
-    result = _bash_git_create(["--json", "next thing"], cwd=tmp_path, env=env)
-    assert result.returncode == 0, result.stderr
-    data = _json_line(result.stdout)
-    assert data is not None and data["FEATURE_NUM"] == "006"  # 005 in web → 006, not 009
-
-
-@requires_bash
-def test_git_ext_create_feature_invalid_init_dir_errors(tmp_path: Path) -> None:
-    """N7: the git extension hard-errors on an invalid SPECIFY_INIT_DIR with no
-    fallback to the cwd/git-toplevel project."""
-    web = _make_project(tmp_path, "web")  # valid project at cwd
-    (web / "specs" / "001-cwd").mkdir(parents=True)
-    missing = tmp_path / "does_not_exist"
-    env = {**_clean_env(), "SPECIFY_INIT_DIR": str(missing)}
-    result = _bash_git_create(["--json", "x"], cwd=web, env=env)
-    assert result.returncode != 0
-    assert "does not point to an existing directory" in result.stderr
-    assert _json_line(result.stdout) is None
-
-
 # ── PowerShell mirror (skipped only when no PowerShell is installed; the CI
 #    ubuntu/windows runners ship pwsh, so these DO run there) ─────────────────
 
@@ -514,9 +453,7 @@ def test_shipped_ps1_avoids_dotnet_core_only_path_members(member: str) -> None:
         re.IGNORECASE,
     )
     offenders = []
-    for ps1 in sorted(PROJECT_ROOT.glob("scripts/powershell/*.ps1")) + sorted(
-        PROJECT_ROOT.glob("extensions/*/scripts/powershell/*.ps1")
-    ):
+    for ps1 in sorted(PROJECT_ROOT.glob("scripts/powershell/*.ps1")):
         for lineno, line in enumerate(
             ps1.read_text(encoding="utf-8").splitlines(), start=1
         ):

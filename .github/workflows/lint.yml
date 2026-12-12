@@ -28,7 +28,6 @@ jobs:
         SECURITY.md
         SUPPORT.md
         spec-driven.md
-        presets/*.md
         workflows/*.md
     steps:
       - name: Checkout

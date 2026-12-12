@@ -39,16 +39,13 @@ def require_json(value: Any) -> None:
 
 
 def validate_call(config: dict[str, Any]) -> list[str]:
-    from .engine import _ID_PATTERN
-    from .overlay.schema import _RESERVED_WORKFLOW_IDS
+    from ._storage import is_workflow_id
 
     errors = []
     target = config.get("workflow")
     if not isinstance(target, str):
         errors.append("'workflow' must be a string")
-    elif "{{" not in target and (
-        not _ID_PATTERN.fullmatch(target) or target in _RESERVED_WORKFLOW_IDS
-    ):
+    elif "{{" not in target and not is_workflow_id(target):
         errors.append("'workflow' must be an exact, safe, non-reserved workflow ID")
     mapping = config.get("input", {})
     if not isinstance(mapping, dict) or any(not isinstance(k, str) for k in mapping):
@@ -90,16 +87,12 @@ def validate_outputs(outputs: Any) -> list[str]:
 
 
 def resolve_target(project_root: Path, target: Any, ancestry: tuple[str, ...]):
-    from .catalog import WorkflowRegistry
-    from .engine import _ID_PATTERN, validate_workflow
-    from .overlay import WorkflowResolver
-    from .overlay.schema import _RESERVED_WORKFLOW_IDS
+    from ._storage import is_workflow_id
+    from .engine import load_workflow_id, validate_workflow
 
     try:
-        if not isinstance(target, str) or not _ID_PATTERN.fullmatch(target):
-            raise CallError("Workflow target must be an exact safe workflow ID")
-        if target in _RESERVED_WORKFLOW_IDS:
-            raise CallError(f"Workflow {target!r} is reserved")
+        if not isinstance(target, str) or not is_workflow_id(target):
+            raise CallError("Workflow target must be an exact, safe, non-reserved workflow ID")
         if target in ancestry:
             raise CallError(
                 f"Workflow composition cycle: {' -> '.join((*ancestry, target))}"
@@ -108,16 +101,7 @@ def resolve_target(project_root: Path, target: Any, ancestry: tuple[str, ...]):
             raise CallError(
                 f"Workflow composition exceeds maximum depth {MAX_COMPOSITION_DEPTH}"
             )
-        metadata = WorkflowRegistry(project_root).get(target)
-        if not isinstance(metadata, dict):
-            raise CallError(f"Workflow {target!r} is not installed")
-        if not metadata.get("enabled", True):
-            raise CallError(f"Workflow {target!r} is disabled")
-        definition = WorkflowResolver(project_root).resolve(target)
-        if definition.id != target:
-            raise CallError(
-                f"Workflow {target!r} resolves to mismatched ID {definition.id!r}"
-            )
+        definition = load_workflow_id(project_root, target)
         errors = validate_workflow(definition)
         if errors:
             raise CallError(f"Invalid workflow {target!r}: {'; '.join(errors)}")
